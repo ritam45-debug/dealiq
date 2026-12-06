@@ -11,7 +11,7 @@ def test_health_reports_components_without_secrets():
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "ok"
-    assert body["components"]["seed_store"]["deals"] >= 1
+    assert body["components"]["data_store"]["deals"] >= 1
     assert body["components"]["database"]["status"] in {"not_configured", "connected", "error"}
     assert "postgresql://" not in r.text and "postgres://" not in r.text
 

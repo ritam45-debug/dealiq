@@ -67,5 +67,20 @@ class SeedStore:
 
 
 @lru_cache
-def get_store() -> SeedStore:
+def _seed_store() -> SeedStore:
     return SeedStore()
+
+
+@lru_cache
+def get_store():
+    """The store services should use. Returns a PostgresStore when
+    DATABASE_URL is configured (Phase 2+), otherwise the version-controlled
+    seed store — same shape either way, see app/repositories/base.py."""
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    if settings.database_configured:
+        from app.repositories.postgres_store import PostgresStore
+
+        return PostgresStore(settings.database_url.get_secret_value())
+    return _seed_store()

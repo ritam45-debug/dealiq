@@ -9,7 +9,7 @@ from datetime import date
 
 from app.models.deal import DealView
 from app.models.provenance import CalculatedMetric, Observation
-from app.repositories.seed_store import SeedStore
+from app.repositories.base import Store
 from app.services.finance.multiples import ev_to_revenue, yoy_growth
 
 
@@ -17,7 +17,7 @@ class DealNotFound(LookupError):
     pass
 
 
-def _published_on(store: SeedStore, source_id: str) -> date:
+def _published_on(store: Store, source_id: str) -> date:
     return store.sources[source_id].published_on
 
 
@@ -65,7 +65,7 @@ def _calculated(obs: list[Observation], as_of: date) -> list[CalculatedMetric]:
     return out
 
 
-def build_deal_view(store: SeedStore, deal_id: str, as_of: date | None = None) -> DealView:
+def build_deal_view(store: Store, deal_id: str, as_of: date | None = None) -> DealView:
     deal = store.deals.get(deal_id)
     if deal is None:
         raise DealNotFound(deal_id)

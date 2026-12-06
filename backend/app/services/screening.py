@@ -15,7 +15,7 @@ no LLM call happens here. It understands:
 import re
 
 from app.models.screening import MandateCriteria, ScreeningCandidate, ScreeningResult
-from app.repositories.seed_store import SeedStore
+from app.repositories.base import Store
 
 SCREENING_FILE_STEM = "screening_universe_fmcg_snacks"
 
@@ -72,7 +72,7 @@ def parse_mandate(text: str) -> MandateCriteria:
     return criteria
 
 
-def _obs(store: SeedStore, company_id: str, metric: str):
+def _obs(store: Store, company_id: str, metric: str):
     matches = [o for o in store.observations if o.company_id == company_id and o.metric == metric]
     return matches[0] if matches else None
 
@@ -86,7 +86,7 @@ def _sector_matches(company, keywords: list[str]) -> bool:
     return any(kw in haystack for kw in keywords)
 
 
-def run_screen(store: SeedStore, mandate_text: str) -> ScreeningResult:
+def run_screen(store: Store, mandate_text: str) -> ScreeningResult:
     criteria = parse_mandate(mandate_text)
     # Restrict to the companies this seed file actually introduced (the screening
     # universe), not every company in the store (e.g. the case-study parties).

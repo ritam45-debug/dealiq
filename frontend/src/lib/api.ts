@@ -123,7 +123,7 @@ export interface Health {
     api: string;
     database: { status: "not_configured" | "connected" | "error"; detail?: string; public_tables?: number };
     llm: "configured" | "not_configured";
-    seed_store: { status: string; deals: number; observations: number; sources: number };
+    data_store: { status: string; backend: "postgres" | "seed_json"; deals: number; observations: number; sources: number };
   };
 }
 

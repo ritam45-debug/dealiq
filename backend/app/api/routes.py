@@ -34,8 +34,9 @@ def health() -> dict:
             "api": "ok",
             "database": check_database(),
             "llm": "configured" if s.llm_configured else "not_configured",
-            "seed_store": {
+            "data_store": {
                 "status": "ok",
+                "backend": "postgres" if s.database_configured else "seed_json",
                 "deals": len(store.deals),
                 "observations": len(store.observations),
                 "sources": len(store.sources),
