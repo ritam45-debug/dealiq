@@ -4,7 +4,7 @@
 
 DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. Every number shows where it came from, and every deal can be viewed as of any date so that later information can't leak into a past decision.
 
-**Status: Phase 3 (Financial Analysis & Valuation) in progress.** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design and the phase plan.
+**Status: Phase 3 (Financial Analysis & Valuation) complete; Phase 4 (Document Intelligence & AI Agents) starting.** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design and the phase plan.
 
 | Works today | Arrives in |
 |---|---|
@@ -22,7 +22,8 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | NSE/BSE announcement adapters — parsing logic only; live calls unverified in this environment, see link above | — |
 | Wider screening universe via verified NSE/BSE/SEC EDGAR ingestion | Phase 2 (ongoing) |
 | TCPL balance sheet (liquidity/leverage ratios), peer market EVs for CCA, a multi-deal precedent set, DCF assumptions UI | Phase 3 (ongoing) |
-| Document RAG, LangGraph agents | Phase 4 |
+| Document upload: PDF text extraction and page-aware chunking, stored in Postgres (`POST /api/v1/documents`) | — |
+| Embeddings + pgvector similarity search, RAG Q&A with citations, LangGraph agents, Company Intelligence workspace | Phase 4 (ongoing) |
 | Synergies, risk, structuring, EPS accretion/dilution, Devil's Advocate | Phase 5 |
 | Investment Committee memo | Phase 6 |
 
@@ -108,7 +109,7 @@ The health endpoint then reports `database: connected`, and `data_store.backend`
 ## Tests and checks
 
 ```bash
-cd backend && pytest -q                          # 120 tests (127 with DATABASE_URL set — see below)
+cd backend && pytest -q                          # 140 tests (150 with DATABASE_URL set — see below)
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 

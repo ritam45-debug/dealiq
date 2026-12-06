@@ -2,7 +2,7 @@
 
 *Intelligence Behind Every Deal.*
 
-Status: **Phase 3 (Financial Analysis & Valuation)**. This document describes the target architecture and marks what exists today.
+Status: **Phase 3 (Financial Analysis & Valuation) complete; Phase 4 (Document Intelligence & AI Agents) starting**. This document describes the target architecture and marks what exists today.
 
 ---
 
@@ -58,7 +58,7 @@ Status: **Phase 3 (Financial Analysis & Valuation)**. This document describes th
 |---|--------|-------|-----------------|-------|
 | — | Overview | `/` | `api/overview` | 1 ✅ |
 | 1 | Deal Origination | `/origination` | `services/screening` | 2 ✅ (foundation) |
-| 2 | Company Intelligence | `/intelligence` | `services/documents`, RAG | 4 |
+| 2 | Company Intelligence | `/intelligence` | `services/documents` | 4 ✅ (foundation — upload/parse/chunk; see §4c) |
 | 3 | Financial Analysis | `/analysis` | `services/finance/ratios` | 3 ✅ (foundation — see §4b) |
 | 4 | Valuation Centre | `/valuation` | `services/finance/{dcf,comps}` | 3 ✅ (foundation — see §4b) |
 | 5 | Synergy Analysis | `/synergies` | `services/finance/synergies` | 5 |
@@ -111,6 +111,16 @@ Three new pure-function modules under `app/services/finance/` do all Phase 3 ari
 With that fixed, what's actually live from real sourced TCPL figures (`case_tcpl_capital_foods.json`, both press releases tier-2 VERIFIED): revenue growth FY2023-24 (+10.32%, matching the press release's own stated "+10%") and EBITDA margin FY2023-24 (15.28%). What is **not** yet computable for TCPL: every liquidity, leverage and most efficiency ratio, and ROE/ROA/ROCE — all of which need balance-sheet line items (current assets/liabilities, total debt, shareholders' equity, inventories, receivables/payables) that are not yet loaded. The attempt to source these this phase hit a real near-miss worth recording: an NSE iXBRL filing initially fetched as "the FY24 balance sheet" turned out, on inspection, to be dated 31 March **2025** — caught before any figure was used — and secondary aggregators gave inconsistent total-asset figures for the same period, so none were loaded rather than risk a wrong number. The Financial Analysis page (`/analysis`) shows this gap explicitly (which ratio categories are blocked, and what they need) rather than silently omitting it.
 
 The CCA and DCF engines are fully built and tested but have no live assumption/market-data wiring yet: CCA needs a market enterprise value or market capitalisation for the screening-universe peers (Prataap Snacks, Mrs. Bector's), which isn't loaded — fabricating one to demo the engine would violate the project's core no-fabrication rule, so the Valuation Centre page (`/valuation`) states this plainly instead of showing an invented multiple. DCF needs an explicit forecast, a WACC build-up and a terminal growth rate, which are legitimately analyst assumptions (`ESTIMATED` provenance, meant to be user-editable) rather than filed facts — the engine is ready for an assumptions UI, which is follow-up work. The one number the Valuation Centre page does show live is the Capital Foods precedent-transaction multiple (EV/Revenue 7.23x) that was already being computed for `/analysis`; it's labelled as a single data point, not a defensible precedent-transaction median.
+
+### 4c. Phase 4, step 1: document ingestion (upload → parse → chunk → store)
+
+`app/services/documents/parsing.py` is the pure half: `extract_pages()` opens a PDF with `pdfplumber` and returns one `PageText` per page, 1-indexed (page 1, not page 0 — citations must match how a human would actually point at the page), raising `PdfParseError` rather than returning an empty document for a file that can't be opened or has zero pages. `chunk_text()`/`chunk_pages()` split each page's text into overlapping chunks that prefer to break on a paragraph or sentence boundary, each chunk always tagged with the page number it came from — a citation in the Company Intelligence module can only be trusted if it points at a real page. Tested against a real PDF built with `reportlab` in the test itself (not a mock), plus edge cases (empty page, a single 10,000-character paragraph with no natural break, a corrupt file).
+
+`app/services/documents/storage.py` is the stateful half: `ingest_pdf()` validates the upload is actually a PDF (checks the `%PDF-` header), saves the bytes to `backend/data/uploads/<sha256>.pdf` (a local-disk stand-in for Supabase Storage — real bucket upload isn't wired yet; `storage_path` in the `documents` table is currently a local filesystem path, not a Supabase URL), and persists `documents` + `document_chunks` rows in Postgres. **This only works with `DATABASE_URL` configured** — unlike financial observations, an uploaded PDF has no seed-mode JSON equivalent to fall back to, so calling it without a database raises `DocumentsUnavailable`, and the API returns `503` rather than a fabricated success. Re-uploading a file with the same content (same sha256) is idempotent: it returns the existing document rather than creating a duplicate row (the `documents.sha256 unique` constraint would reject it anyway, but the service checks first so this is a normal response, not a caught error).
+
+API: `POST /api/v1/documents` (multipart upload: `file`, optional `company_id`/`deal_id`/`source_id` form fields — validated against the database if given), `GET /api/v1/documents` (list), `GET /api/v1/documents/{id}/chunks`. No frontend page yet for this — that's part of the Company Intelligence workspace build, still to come.
+
+**What Phase 4 still needs**, in order: embeddings (Gemini `text-embedding-004`, populating the `document_chunks.embedding vector(768)` column left null by ingestion) and pgvector similarity search; a LangGraph agent that does RAG Q&A over the embedded chunks with page citations; the Company Intelligence frontend workspace. These are separate tasks specifically so that a parse failure is caught before any embedding API call, and so embeddings (the first place this project calls a live LLM API) can be verified independently of ingestion.
 
 ---
 

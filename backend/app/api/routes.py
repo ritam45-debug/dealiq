@@ -1,6 +1,6 @@
 from datetime import date
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from app.core.config import get_settings
@@ -11,6 +11,8 @@ from app.models.provenance import Source
 from app.models.screening import ScreeningResult
 from app.repositories.seed_store import get_store
 from app.services.deals import DealNotFound, build_deal_view
+from app.services.documents.parsing import PdfParseError
+from app.services.documents.storage import DocumentsUnavailable, InvalidUpload, get_document_chunks, ingest_pdf, list_documents
 from app.services.modules import MODULES, ModuleInfo
 from app.services.screening import SCREENING_FILE_STEM, run_screen
 
@@ -103,3 +105,54 @@ def origination_screen(body: ScreenRequest) -> ScreeningResult:
     if not body.mandate.strip():
         raise HTTPException(status_code=422, detail="mandate must not be empty")
     return run_screen(get_store(), body.mandate)
+
+
+@router.post("/documents")
+async def upload_document(
+    file: UploadFile,
+    company_id: str | None = Form(default=None),
+    deal_id: str | None = Form(default=None),
+    source_id: str | None = Form(default=None),
+) -> dict:
+    """Upload a PDF, extract its text page-by-page, chunk it and store it.
+
+    Requires a configured database (documents/document_chunks live only in
+    Postgres — see app/services/documents/storage.py). Returns 503, not a
+    fabricated success, if no database is configured.
+    """
+    file_bytes = await file.read()
+    try:
+        result = ingest_pdf(file_bytes, file.filename or "upload.pdf", company_id, deal_id, source_id)
+    except DocumentsUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except InvalidUpload as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except PdfParseError as e:
+        raise HTTPException(status_code=422, detail=f"Could not parse PDF: {e}")
+    return {
+        "document_id": result.document_id,
+        "file_name": result.file_name,
+        "page_count": result.page_count,
+        "chunk_count": result.chunk_count,
+        "parse_status": result.parse_status,
+        "sha256": result.sha256,
+    }
+
+
+@router.get("/documents")
+def documents() -> list[dict]:
+    try:
+        return list_documents()
+    except DocumentsUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@router.get("/documents/{document_id}/chunks")
+def document_chunks(document_id: str) -> list[dict]:
+    try:
+        chunks = get_document_chunks(document_id)
+    except DocumentsUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    if not chunks:
+        raise HTTPException(status_code=404, detail=f"No chunks found for document '{document_id}' (unknown ID, or parsing produced no text)")
+    return chunks
