@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     supabase_url: str | None = Field(default=None, alias="SUPABASE_URL")
     supabase_service_role_key: SecretStr | None = Field(default=None, alias="SUPABASE_SERVICE_ROLE_KEY")
 
+    # LLM provider is pluggable. Default is Gemini (Google AI Studio); Anthropic
+    # stays supported as an alternate backend — see docs/ARCHITECTURE.md §5a.
+    llm_provider: str = Field(default="gemini", alias="DEALIQ_LLM_PROVIDER")  # gemini | anthropic
+    gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
+    gemini_model: str = Field(default="gemini-2.5-flash", alias="DEALIQ_GEMINI_MODEL")
     anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
     llm_model: str = Field(default="claude-sonnet-5-5", alias="DEALIQ_LLM_MODEL")
 
@@ -38,7 +43,14 @@ class Settings(BaseSettings):
 
     @property
     def llm_configured(self) -> bool:
-        return bool(self.anthropic_api_key and self.anthropic_api_key.get_secret_value())
+        """True if the *selected* provider has a key set. Each provider's key is
+        checked independently so switching DEALIQ_LLM_PROVIDER doesn't silently
+        report 'configured' off the other provider's leftover key."""
+        if self.llm_provider == "gemini":
+            return bool(self.gemini_api_key and self.gemini_api_key.get_secret_value())
+        if self.llm_provider == "anthropic":
+            return bool(self.anthropic_api_key and self.anthropic_api_key.get_secret_value())
+        return False
 
 
 @lru_cache

@@ -40,7 +40,7 @@ Status: **Phase 1 (Foundation)**. This document describes the target architectur
 └───────────────┬──────────────────────────────┬───────────────────┘
                 │ SQL (psycopg)                │ HTTPS
 ┌───────────────▼────────────────┐   ┌─────────▼──────────────────┐
-│ Supabase Postgres 15+          │   │ Anthropic API (Phase 4)    │
+│ Supabase Postgres 15+          │   │ Gemini API (Phase 4)       │
 │ · relational deal/financial DB │   │ Official data sources      │
 │ · pgvector for RAG embeddings  │   │ (NSE/BSE/EDGAR/FRED/...)   │
 │ · Storage bucket for documents │   └────────────────────────────┘
@@ -79,7 +79,7 @@ Full DDL: `supabase/migrations/0001_initial_schema.sql`.
 - `financial_observations` — one row per (company, metric, period, basis). Mandatory provenance columns. `consolidated` vs `standalone` basis is explicit — essential for keeping Capital Foods subsidiary numbers separate from Tata Consumer consolidated figures.
 - `deals` + `deal_parties` + `deal_events` — transaction record and its timeline (announcement, completion, tranche purchases).
 - `assumptions` + `assumption_changes` — every editable model input, with an append-only audit trail.
-- `documents` + `document_chunks` (pgvector `embedding vector(1024)`) — RAG store with page numbers for citation.
+- `documents` + `document_chunks` (pgvector `embedding vector(768)`) — RAG store with page numbers for citation. 768 matches Gemini's `text-embedding-004`; if the embedding model changes, this column's dimension must change with it (a new migration, not an edit of 0001).
 - `agent_runs` — orchestration log: agent, status, retries, inputs/outputs JSON, confidence, human-review flag.
 
 Point-in-time helper: `financial_observations_as_of(deal_id, as_of date)` returns only rows with `published_on <= as_of`.
@@ -89,6 +89,21 @@ Point-in-time helper: `financial_observations_as_of(deal_id, as_of date)` return
 ## 5. Multi-agent architecture (Phase 4–6)
 
 LangGraph state graph with a shared, typed `DealContext` (Pydantic). Agents exchange structured JSON only.
+
+### 5a. LLM provider
+
+Default provider is **Gemini** (Google AI Studio — `GEMINI_API_KEY`, free tier), selected via `DEALIQ_LLM_PROVIDER=gemini` in `backend/app/core/config.py`. Anthropic's Claude API remains a supported alternate backend (`DEALIQ_LLM_PROVIDER=anthropic`) — the master prompt that seeded this project specified Claude; the switch to Gemini-by-default is a deliberate, documented deviation, made so the project can run without a paid key.
+
+Provider access sits behind one interface (`app/services/agents/llm.py`, introduced in Phase 4) so agent code never calls a provider SDK directly:
+
+```
+get_llm_client(settings) -> LLMClient  # .complete(), .structured_output()
+```
+
+Practical differences to design around, not just swap a base URL for:
+- **Rate limits.** Google AI Studio's free tier has low per-minute/per-day request caps — fine for development, but the orchestrator needs backoff/retry and a per-agent-run budget so one hung run doesn't exhaust the day's quota.
+- **Structured output.** Gemini's JSON-schema-constrained output and function calling are not drop-in identical to Claude's tool_use; the agent output parser is written against Gemini's format first, with an adapter layer for Anthropic rather than one shared ad-hoc parser.
+- **Embeddings.** Gemini's `text-embedding-004` is a separate call from the chat model and returns 768-dim vectors (see §4's `document_chunks` table). An embedding-provider swap means a new migration, not an in-place edit.
 
 ```
              ┌──────────── Orchestrator ────────────┐
@@ -125,4 +140,4 @@ Rules enforced in code:
 | Backend | Render (web service) | `uvicorn app.main:app` |
 | Database | Supabase | apply `supabase/migrations/*` |
 
-Nothing is deployed in Phase 1. Deployment needs: a GitHub repo, a Supabase project, Render + Vercel accounts, and (Phase 4) an Anthropic API key.
+Nothing is deployed in Phase 1. Deployment needs: a GitHub repo, a Supabase project, Render + Vercel accounts, and (Phase 4) a Gemini API key from Google AI Studio (or an Anthropic API key, if `DEALIQ_LLM_PROVIDER` is switched to `anthropic`).

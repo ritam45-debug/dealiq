@@ -223,7 +223,7 @@ create table document_chunks (
     page_number     integer not null check (page_number > 0),
     chunk_index     integer not null,
     content         text not null,
-    embedding       vector(1024),                           -- dimension fixed when the embedding model is chosen (Phase 4)
+    embedding       vector(768),                             -- Gemini text-embedding-004; change via new migration if the embedding model changes
     unique (document_id, page_number, chunk_index)
 );
 create index document_chunks_embedding on document_chunks using hnsw (embedding vector_cosine_ops);
