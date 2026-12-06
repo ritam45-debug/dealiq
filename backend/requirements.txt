@@ -1,4 +1,4 @@
-# DEALIQ backend — pinned runtime dependencies (Phase 1)
+# DEALIQ backend — pinned runtime dependencies
 # Later phases add: pandas, numpy, scipy, statsmodels, scikit-learn (Phase 3),
 # anthropic, langgraph, pymupdf, pdfplumber (Phase 4). Pin them when introduced.
 fastapi==0.165.2
@@ -6,3 +6,7 @@ uvicorn[standard]==0.55.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
 psycopg[binary]==3.3.9
+
+# Phase 2: NSE/BSE ingestion adapters (real HTTP calls — see
+# app/services/ingestion/base.py for why they aren't live-tested in this sandbox)
+httpx==0.28.1
