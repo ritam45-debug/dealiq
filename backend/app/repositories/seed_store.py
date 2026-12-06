@@ -22,11 +22,15 @@ class SeedStore:
         self.deals: dict[str, Deal] = {}
         self.observations: list[Observation] = []
         self.limitations: dict[str, list[str]] = {}
+        # Notes that apply to a whole seed file rather than one deal (e.g. the
+        # screening-universe's scope disclaimers), keyed by the file's stem so
+        # a service can find the notes for the dataset it cares about.
+        self.notes: dict[str, list[str]] = {}
         for path in sorted(data_dir.glob("*.json")):
-            self._load(json.loads(path.read_text(encoding="utf-8")))
+            self._load(path.stem, json.loads(path.read_text(encoding="utf-8")))
         self._check_integrity()
 
-    def _load(self, raw: dict) -> None:
+    def _load(self, file_stem: str, raw: dict) -> None:
         for s in raw.get("sources", []):
             self.sources[s["id"]] = Source.model_validate(s)
         for c in raw.get("companies", []):
@@ -39,6 +43,8 @@ class SeedStore:
         self.observations += [Observation.model_validate(o) for o in raw.get("observations", [])]
         for deal_id in deal_ids:
             self.limitations[deal_id] = list(raw.get("limitations", []))
+        if raw.get("notes"):
+            self.notes[file_stem] = list(raw["notes"])
 
     def _check_integrity(self) -> None:
         for o in self.observations:

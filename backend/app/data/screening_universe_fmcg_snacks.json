@@ -1,0 +1,216 @@
+{
+  "_comment": "Deal Origination screening universe, Phase 2. Scope: 3 India-listed packaged-snacks/bakery FMCG companies, chosen to extend the Capital Foods case study's sector. This is NOT a market-wide universe — see 'notes' below and the Data Sources page.",
+
+  "companies": [
+    {
+      "id": "bikaji",
+      "legal_name": "Bikaji Foods International Limited",
+      "short_name": "Bikaji",
+      "company_type": "listed",
+      "country": "IN",
+      "sector": "FMCG — Packaged Foods & Snacks",
+      "nse_symbol": "BIKAJI",
+      "bse_code": "543653",
+      "brands": ["Bikaji", "Bikaneri Bhujia"]
+    },
+    {
+      "id": "prataap-snacks",
+      "legal_name": "Prataap Snacks Limited",
+      "short_name": "Prataap Snacks",
+      "company_type": "listed",
+      "country": "IN",
+      "sector": "FMCG — Packaged Foods & Snacks",
+      "nse_symbol": "DIAMONDYD",
+      "bse_code": "540724",
+      "brands": ["Yellow Diamond"]
+    },
+    {
+      "id": "mrs-bectors",
+      "legal_name": "Mrs. Bectors Food Specialities Limited",
+      "short_name": "Mrs. Bectors",
+      "company_type": "listed",
+      "country": "IN",
+      "sector": "FMCG — Bakery & Packaged Foods",
+      "nse_symbol": "BECTORFOOD",
+      "bse_code": "543253",
+      "brands": ["Cremica", "English Oven"]
+    }
+  ],
+
+  "sources": [
+    {
+      "id": "src-prataap-fy24-results-bse",
+      "title": "FY2024 & Q4 FY2024 results press release — highest-ever annual EBITDA",
+      "publisher": "Prataap Snacks Limited via BSE",
+      "url": "https://bseindia.com/xml-data/corpfiling/AttachHis/3fdf6e50-95e0-4aa3-b81c-ce94cd7b8b7a.pdf",
+      "tier": 2,
+      "published_on": "2024-05-20",
+      "retrieved_on": "2026-12-06",
+      "notes": "Datelined Indore, 20 May 2024. States income from operations, operating EBITDA, EBITDA margin and PAT for FY2024 (year ended 31 Mar 2024)."
+    },
+    {
+      "id": "src-bectors-fy24-investor-presentation",
+      "title": "Q4 & FY24 Investor Presentation",
+      "publisher": "Mrs. Bectors Food Specialities Limited via BSE",
+      "url": "https://bseindia.com/xml-data/corpfiling/AttachHis/2e11b12c-1c61-4288-80fa-21284449615f.pdf",
+      "tier": 2,
+      "published_on": "2024-05-31",
+      "retrieved_on": "2026-12-06",
+      "notes": "Cover letter dated 31 May 2024; presentation labelled May 2024. Consolidated scorecard gives FY24 net revenue, EBITDA margin and PAT."
+    },
+    {
+      "id": "src-bikaji-fy24-concall",
+      "title": "Q4 & FY24 Earnings Conference Call transcript",
+      "publisher": "Bikaji Foods International Limited via NSE",
+      "url": "https://nsearchives.nseindia.com/corporate/BIKAJI_30052024154706_20.pdf",
+      "tier": 2,
+      "published_on": "2024-05-24",
+      "retrieved_on": "2026-12-06",
+      "notes": "Management cited FY24 figures as rounded spoken approximations ('close to Rs 391 crore', 'close to Rs 62 crore'), not a line from the audited P&L, and did not state whether the EBITDA figure includes PLI income or full-year revenue in absolute terms. Not loaded as a numeric observation this phase — see notes."
+    }
+  ],
+
+  "observations": [
+    {
+      "id": "obs-prataap-revenue-fy24",
+      "company_id": "prataap-snacks",
+      "metric": "revenue_from_operations",
+      "label": "Sales / income from operations, FY2024",
+      "value": 1610.15,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2024",
+      "period_end": "2024-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-prataap-fy24-results-bse",
+      "published_on": "2024-05-20",
+      "verification": "auto_extracted",
+      "note": "Release states Rs. 16,101.5 million; does not specify standalone vs consolidated."
+    },
+    {
+      "id": "obs-prataap-ebitda-fy24",
+      "company_id": "prataap-snacks",
+      "metric": "ebitda",
+      "label": "Operating EBITDA, FY2024",
+      "value": 141.0,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2024",
+      "period_end": "2024-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-prataap-fy24-results-bse",
+      "published_on": "2024-05-20",
+      "verification": "auto_extracted",
+      "note": "Company's highest-ever annual EBITDA at the time; release states Rs. 1,409.9 million / ~Rs. 141 crore."
+    },
+    {
+      "id": "obs-prataap-ebitda-margin-fy24",
+      "company_id": "prataap-snacks",
+      "metric": "ebitda_margin",
+      "label": "EBITDA margin, FY2024",
+      "value": 8.7,
+      "currency": null,
+      "unit": "percent",
+      "period": "FY2024",
+      "period_end": "2024-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-prataap-fy24-results-bse",
+      "published_on": "2024-05-20",
+      "verification": "auto_extracted",
+      "note": "Up 493 bps over FY23 per the release."
+    },
+    {
+      "id": "obs-prataap-pat-fy24",
+      "company_id": "prataap-snacks",
+      "metric": "net_profit",
+      "label": "Profit after tax, FY2024",
+      "value": 53.12,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2024",
+      "period_end": "2024-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-prataap-fy24-results-bse",
+      "published_on": "2024-05-20",
+      "verification": "auto_extracted",
+      "note": "Release states Rs. 531.2 million, up 162% YoY."
+    },
+
+    {
+      "id": "obs-bectors-revenue-fy24",
+      "company_id": "mrs-bectors",
+      "metric": "revenue_from_operations",
+      "label": "Consolidated net revenue, FY2024",
+      "value": 1623.9,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2024",
+      "period_end": "2024-03-31",
+      "basis": "consolidated",
+      "provenance": "VERIFIED",
+      "source_id": "src-bectors-fy24-investor-presentation",
+      "published_on": "2024-05-31",
+      "verification": "auto_extracted"
+    },
+    {
+      "id": "obs-bectors-ebitda-fy24",
+      "company_id": "mrs-bectors",
+      "metric": "ebitda",
+      "label": "Consolidated EBITDA, FY2024",
+      "value": 242.4,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2024",
+      "period_end": "2024-03-31",
+      "basis": "consolidated",
+      "provenance": "VERIFIED",
+      "source_id": "src-bectors-fy24-investor-presentation",
+      "published_on": "2024-05-31",
+      "verification": "auto_extracted"
+    },
+    {
+      "id": "obs-bectors-ebitda-margin-fy24",
+      "company_id": "mrs-bectors",
+      "metric": "ebitda_margin",
+      "label": "Consolidated EBITDA margin, FY2024",
+      "value": 14.9,
+      "currency": null,
+      "unit": "percent",
+      "period": "FY2024",
+      "period_end": "2024-03-31",
+      "basis": "consolidated",
+      "provenance": "VERIFIED",
+      "source_id": "src-bectors-fy24-investor-presentation",
+      "published_on": "2024-05-31",
+      "verification": "auto_extracted"
+    },
+    {
+      "id": "obs-bectors-pat-fy24",
+      "company_id": "mrs-bectors",
+      "metric": "net_profit",
+      "label": "Consolidated profit after tax, FY2024",
+      "value": 140.4,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2024",
+      "period_end": "2024-03-31",
+      "basis": "consolidated",
+      "provenance": "VERIFIED",
+      "source_id": "src-bectors-fy24-investor-presentation",
+      "published_on": "2024-05-31",
+      "verification": "auto_extracted"
+    }
+  ],
+
+  "notes": [
+    "Screening universe is intentionally small (3 companies) and limited to India-listed packaged snacks/bakery FMCG, chosen to extend the Capital Foods case study's sector. It is not a market screen and must not be read as 'the top 3 candidates' — it is what has been ingested so far.",
+    "Bikaji Foods International is registered in the universe (for sector completeness) but carries no FY2024 financial observations this phase: the only available source in hand (the Q4 FY24 earnings call transcript) gives rounded, spoken approximations ('close to Rs 391 crore' EBITDA, 'close to Rs 62 crore' PAT) without stating whether revenue/EBITDA are consolidated or include PLI income, so no number was loaded rather than risk a misleading figure. It is therefore excluded from any ranked result that filters on revenue or EBITDA, with that reason shown. Pulling Bikaji's FY24 annual report P&L is a follow-up ingestion task.",
+    "Prataap Snacks' FY2024 revenue/EBITDA basis (standalone vs consolidated) is not stated in the press release used as the source; stored with basis 'not_stated', consistent with how the Capital Foods case study handles the same gap.",
+    "All figures are single-period (FY2024, year ended 31 March 2024) annual results; no quarterly or trailing-twelve-month figures are loaded.",
+    "Mandate parsing in this phase is deterministic rule-based keyword/number extraction, not an LLM — see docs/ARCHITECTURE.md Deal Origination section."
+  ]
+}

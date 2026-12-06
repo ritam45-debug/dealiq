@@ -127,6 +127,61 @@ export interface Health {
   };
 }
 
+export interface MandateCriteria {
+  raw_text: string;
+  revenue_min_crore: number | null;
+  revenue_max_crore: number | null;
+  ebitda_margin_min_percent: number | null;
+  require_positive_profitability: boolean;
+  sector_keywords: string[];
+  geography_keywords: string[];
+}
+
+export interface ScreeningCandidate {
+  company: Company;
+  matched: boolean;
+  reasons: string[];
+  observations: Observation[];
+  sources: Source[];
+}
+
+export interface ScreeningResult {
+  criteria: MandateCriteria;
+  universe_size: number;
+  matched: ScreeningCandidate[];
+  excluded: ScreeningCandidate[];
+  universe_notes: string[];
+}
+
+export interface OriginationUniverse {
+  companies: Company[];
+  notes: string[];
+}
+
+export async function screenMandate(mandate: string, signal?: AbortSignal): Promise<ScreeningResult> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/v1/origination/screen`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mandate }),
+      signal,
+      cache: "no-store",
+    });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError(`Can't reach the DEALIQ API at ${API_BASE}. Start the backend (see README) and retry.`);
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      detail = (await res.json()).detail ?? detail;
+    } catch {}
+    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${res.status})`, res.status);
+  }
+  return res.json() as Promise<ScreeningResult>;
+}
+
 export class ApiError extends Error {
   constructor(message: string, public status?: number) {
     super(message);
