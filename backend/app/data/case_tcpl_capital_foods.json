@@ -1,0 +1,293 @@
+{
+  "_comment": "Seed data for the first case study. Every value here is traceable to a source below. Do not add figures without a source entry. Retrieved 2026-12-06.",
+  "sources": [
+    {
+      "id": "src-tcpl-reg30-2024-01-12",
+      "title": "Disclosure under Regulation 30 — acquisition of Capital Foods Private Limited (Annexure I)",
+      "publisher": "Tata Consumer Products Ltd via BSE",
+      "url": "https://www.bseindia.com/xml-data/corpfiling/AttachHis/4c77fffc-daff-4dad-8633-13be1e459dfe.pdf",
+      "tier": 1,
+      "published_on": "2024-01-12",
+      "retrieved_on": "2026-12-06",
+      "notes": "Page numbers refer to page order in the PDF (no printed numbers)."
+    },
+    {
+      "id": "src-tcpl-press-2024-01-12",
+      "title": "Tata Consumer Products to acquire Capital Foods, owner of 'Ching's Secret' and 'Smith & Jones' brands",
+      "publisher": "Tata Consumer Products Ltd",
+      "url": "https://www.tataconsumer.com/news/tata-consumer-products-acquire-capital-foods-owner-chings-secret-and-smith-jones-brands",
+      "tier": 2,
+      "published_on": "2024-01-12",
+      "retrieved_on": "2026-12-06",
+      "notes": "Company press release. Names Kotak Investment Banking and Khaitan & Co as TCPL's financial and legal advisors."
+    },
+    {
+      "id": "src-tcpl-investor-pres-2024-01-12",
+      "title": "Proposed Acquisition of Capital Foods and Organic India — investor presentation",
+      "publisher": "Tata Consumer Products Ltd via NSE",
+      "url": "https://nsearchives.nseindia.com/corporate/TATACONSUM_12012024224028_TCPL_Acquisition_Investor_presentation_sd.pdf",
+      "tier": 2,
+      "published_on": "2024-01-12",
+      "retrieved_on": "2026-12-06",
+      "notes": "Contains Capital Foods financials/transaction overview and synergy sections. Not yet extracted — Phase 2 ingestion target."
+    },
+    {
+      "id": "src-moneyworks-2024-02-02",
+      "title": "Tata Consumer Products acquires 75% equity share capital in Capital Foods",
+      "publisher": "MoneyWorks4Me",
+      "url": "https://www.moneyworks4me.com/company/news/index/id/626937",
+      "tier": 4,
+      "published_on": "2024-02-02",
+      "retrieved_on": "2026-12-06",
+      "notes": "Secondary report of the completion intimation. The completion is corroborated by TCPL's 1 Sep 2026 NSE filing, which refers to its 1 Feb 2024 intimation."
+    },
+    {
+      "id": "src-tcpl-nse-2026-09-01",
+      "title": "Update on Acquisition of Capital Foods Private Limited",
+      "publisher": "Tata Consumer Products Ltd via NSE",
+      "url": "https://nsearchives.nseindia.com/corporate/Sukhvinder_01092026145309_SE_Intimation_CFPL_sd.pdf",
+      "tier": 1,
+      "published_on": "2026-09-01",
+      "retrieved_on": "2026-12-06",
+      "notes": "Post-acquisition disclosure. Consideration for the residual stake not stated."
+    }
+  ],
+  "companies": [
+    {
+      "id": "tcpl",
+      "legal_name": "Tata Consumer Products Limited",
+      "short_name": "Tata Consumer",
+      "company_type": "listed",
+      "country": "IN",
+      "sector": "FMCG — Food & Beverages",
+      "nse_symbol": "TATACONSUM",
+      "bse_code": "500800",
+      "cin": "L15491WB1962PLC031425",
+      "brands": []
+    },
+    {
+      "id": "capital-foods",
+      "legal_name": "Capital Foods Private Limited",
+      "short_name": "Capital Foods",
+      "company_type": "private",
+      "country": "IN",
+      "sector": "FMCG — Packaged foods & condiments",
+      "brands": ["Ching's Secret", "Smith & Jones"]
+    }
+  ],
+  "deals": [
+    {
+      "id": "tcpl-capital-foods-2024",
+      "name": "Tata Consumer Products — Capital Foods",
+      "acquirer_id": "tcpl",
+      "target_id": "capital-foods",
+      "status": "Phased acquisition in progress",
+      "announced_on": "2024-01-12",
+      "summary": "Board-approved acquisition of up to 100% of Capital Foods in phases: 75% upfront, balance within three years, all-cash, at an enterprise value of ₹5,100 crore for 100% on a no cash/no debt basis.",
+      "events": [
+        {
+          "id": "ev-announce",
+          "event_date": "2024-01-12",
+          "event_type": "announcement",
+          "title": "Board approval and SPA/SHA signed",
+          "detail": "TCPL board approves acquisition of 100% of Capital Foods; SPA and SHA signed for 75% upfront with the balance 25% within 3 years. Expected completion of the 75% tranche on or before 31 March 2024. No regulatory approvals required per the disclosure.",
+          "source_id": "src-tcpl-reg30-2024-01-12"
+        },
+        {
+          "id": "ev-complete-75",
+          "event_date": "2024-02-01",
+          "event_type": "completion",
+          "title": "75% stake acquired",
+          "detail": "TCPL completes acquisition of 75% of the issued equity share capital of Capital Foods.",
+          "source_id": "src-moneyworks-2024-02-02"
+        },
+        {
+          "id": "ev-residual-5",
+          "event_date": "2026-09-01",
+          "event_type": "tranche",
+          "title": "Further 5% acquired from Wildflower Private Trust",
+          "detail": "TCPL acquires the residual stake held by Wildflower Private Trust (about 5%), taking its holding to 80% of paid-up equity. Consideration not stated in the filing.",
+          "source_id": "src-tcpl-nse-2026-09-01"
+        }
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "id": "obs-cf-ev-100",
+      "company_id": "capital-foods",
+      "metric": "deal_enterprise_value_100pct",
+      "label": "Enterprise value, 100% basis (no cash/no debt)",
+      "value": 5100,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "2024-01-12",
+      "basis": "transaction",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-reg30-2024-01-12",
+      "source_page": 3,
+      "published_on": "2024-01-12",
+      "verification": "auto_extracted"
+    },
+    {
+      "id": "obs-cf-upfront-stake",
+      "company_id": "capital-foods",
+      "metric": "deal_upfront_stake",
+      "label": "Stake acquired upfront",
+      "value": 75,
+      "currency": null,
+      "unit": "percent",
+      "period": "2024-01-12",
+      "basis": "transaction",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-reg30-2024-01-12",
+      "source_page": 3,
+      "published_on": "2024-01-12",
+      "verification": "auto_extracted"
+    },
+    {
+      "id": "obs-cf-rev-fy23",
+      "company_id": "capital-foods",
+      "metric": "revenue_from_operations",
+      "label": "Revenue from operations",
+      "value": 705.5,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2022-23",
+      "period_end": "2023-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-reg30-2024-01-12",
+      "source_page": 3,
+      "published_on": "2024-01-12",
+      "verification": "auto_extracted"
+    },
+    {
+      "id": "obs-cf-rev-fy22",
+      "company_id": "capital-foods",
+      "metric": "revenue_from_operations",
+      "label": "Revenue from operations",
+      "value": 574.2,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2021-22",
+      "period_end": "2022-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-reg30-2024-01-12",
+      "source_page": 3,
+      "published_on": "2024-01-12",
+      "verification": "auto_extracted",
+      "note": "Lower than FY2020-21 as disclosed. Flag for anomaly review against MCA filings."
+    },
+    {
+      "id": "obs-cf-rev-fy21",
+      "company_id": "capital-foods",
+      "metric": "revenue_from_operations",
+      "label": "Revenue from operations",
+      "value": 666.7,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2020-21",
+      "period_end": "2021-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-reg30-2024-01-12",
+      "source_page": 3,
+      "published_on": "2024-01-12",
+      "verification": "auto_extracted"
+    },
+    {
+      "id": "obs-cf-networth-fy23",
+      "company_id": "capital-foods",
+      "metric": "net_worth",
+      "label": "Net worth",
+      "value": 311.5,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2022-23",
+      "period_end": "2023-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-reg30-2024-01-12",
+      "source_page": 3,
+      "published_on": "2024-01-12",
+      "verification": "auto_extracted"
+    },
+    {
+      "id": "obs-cf-turnover-est-fy24-low",
+      "company_id": "capital-foods",
+      "metric": "turnover_company_estimate_low",
+      "label": "FY2023-24 turnover — company estimate (low end)",
+      "value": 750,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2023-24E",
+      "period_end": "2024-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-reg30-2024-01-12",
+      "source_page": 2,
+      "published_on": "2024-01-12",
+      "verification": "auto_extracted",
+      "note": "Officially disclosed management estimate, not an actual result."
+    },
+    {
+      "id": "obs-cf-turnover-est-fy24-high",
+      "company_id": "capital-foods",
+      "metric": "turnover_company_estimate_high",
+      "label": "FY2023-24 turnover — company estimate (high end)",
+      "value": 770,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2023-24E",
+      "period_end": "2024-03-31",
+      "basis": "not_stated",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-reg30-2024-01-12",
+      "source_page": 2,
+      "published_on": "2024-01-12",
+      "verification": "auto_extracted",
+      "note": "Officially disclosed management estimate, not an actual result."
+    },
+    {
+      "id": "obs-cf-shares",
+      "company_id": "capital-foods",
+      "metric": "equity_shares_outstanding",
+      "label": "Paid-up equity shares (₹10 each)",
+      "value": 3499619,
+      "currency": null,
+      "unit": "shares",
+      "period": "2024-01-12",
+      "basis": "not_applicable",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-reg30-2024-01-12",
+      "source_page": 2,
+      "published_on": "2024-01-12",
+      "verification": "auto_extracted"
+    },
+    {
+      "id": "obs-cf-stake-2026-09",
+      "company_id": "capital-foods",
+      "metric": "acquirer_stake_held",
+      "label": "TCPL holding in Capital Foods",
+      "value": 80,
+      "currency": null,
+      "unit": "percent",
+      "period": "2026-09-01",
+      "basis": "transaction",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-nse-2026-09-01",
+      "published_on": "2026-09-01",
+      "verification": "auto_extracted",
+      "note": "27,95,533 equity shares of ₹10 each."
+    }
+  ],
+  "limitations": [
+    "Capital Foods is a private company. EBITDA, PAT and cash-flow figures are not in the Reg 30 disclosure; the 12 Jan 2024 investor presentation and MCA filings are Phase 2 ingestion targets.",
+    "The cash actually paid for the 75% tranche (equity value after net cash/debt adjustments) is not stated in the disclosure; only the 100% enterprise value is.",
+    "The disclosure does not say whether revenue figures are standalone or consolidated; they are stored with basis 'not stated'.",
+    "All seed figures were auto-extracted from the source PDFs and await an analyst page check.",
+    "Tata Consumer consolidated financials are not yet loaded (Phase 2). Capital Foods figures are never mixed with them."
+  ]
+}

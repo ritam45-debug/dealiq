@@ -1,0 +1,152 @@
+// Typed client for the DEALIQ FastAPI backend. Types mirror backend Pydantic models.
+
+export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
+
+export type ProvenanceClass = "VERIFIED" | "REPORTED" | "CALCULATED" | "ESTIMATED" | "AI_GENERATED";
+export type ModuleStatus = "live" | "foundation" | "planned";
+
+export interface Source {
+  id: string;
+  title: string;
+  publisher: string;
+  url: string;
+  tier: 1 | 2 | 3 | 4;
+  published_on: string;
+  retrieved_on: string;
+  notes: string | null;
+}
+
+export interface Observation {
+  id: string;
+  company_id: string;
+  metric: string;
+  label: string;
+  value: number;
+  currency: string | null;
+  unit: string;
+  period: string;
+  period_end: string | null;
+  basis: string;
+  provenance: ProvenanceClass;
+  source_id: string;
+  source_page: number | null;
+  published_on: string;
+  verification: "analyst_confirmed" | "auto_extracted" | "unverified";
+  note: string | null;
+}
+
+export interface CalculatedMetric {
+  metric: string;
+  label: string;
+  value: number;
+  unit: string;
+  provenance: "CALCULATED";
+  formula: string;
+  inputs: string[];
+  as_of: string;
+  note: string | null;
+}
+
+export interface Company {
+  id: string;
+  legal_name: string;
+  short_name: string;
+  company_type: "listed" | "private";
+  country: string;
+  sector: string | null;
+  nse_symbol: string | null;
+  bse_code: string | null;
+  cin: string | null;
+  brands: string[];
+}
+
+export interface DealEvent {
+  id: string;
+  event_date: string;
+  event_type: "announcement" | "completion" | "tranche" | "update";
+  title: string;
+  detail: string;
+  source_id: string;
+}
+
+export interface Deal {
+  id: string;
+  name: string;
+  acquirer_id: string;
+  target_id: string;
+  status: string;
+  announced_on: string;
+  summary: string;
+  events: DealEvent[];
+}
+
+export interface DealView {
+  deal: Deal;
+  as_of: string;
+  is_deal_date_view: boolean;
+  acquirer: Company;
+  target: Company;
+  events: DealEvent[];
+  observations: Observation[];
+  calculated: CalculatedMetric[];
+  sources: Source[];
+  excluded_after_as_of: number;
+  limitations: string[];
+}
+
+export interface DealSummary {
+  id: string;
+  name: string;
+  announced_on: string;
+  status: string;
+  acquirer: string;
+  target: string;
+}
+
+export interface ModuleInfo {
+  id: string;
+  number: number | null;
+  name: string;
+  route: string;
+  description: string;
+  status: ModuleStatus;
+  phase: number;
+  capabilities_live: string[];
+  capabilities_planned: string[];
+}
+
+export interface Health {
+  status: string;
+  version: string;
+  environment: string;
+  components: {
+    api: string;
+    database: { status: "not_configured" | "connected" | "error"; detail?: string; public_tables?: number };
+    llm: "configured" | "not_configured";
+    seed_store: { status: string; deals: number; observations: number; sources: number };
+  };
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public status?: number) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { signal, cache: "no-store" });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError(`Can't reach the DEALIQ API at ${API_BASE}. Start the backend (see README) and retry.`);
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      detail = (await res.json()).detail ?? detail;
+    } catch {}
+    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${res.status})`, res.status);
+  }
+  return res.json() as Promise<T>;
+}

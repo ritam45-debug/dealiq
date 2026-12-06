@@ -1,0 +1,93 @@
+import json
+from datetime import date
+
+import pytest
+
+from app.models.provenance import ProvenanceClass
+from app.repositories.seed_store import SeedStore, get_store
+from app.services.deals import DealNotFound, build_deal_view
+
+DEAL = "tcpl-capital-foods-2024"
+
+
+def test_deal_date_view_excludes_future_information():
+    view = build_deal_view(get_store(), DEAL)
+    assert view.as_of == date(2024, 1, 12)
+    assert view.is_deal_date_view
+    assert all(o.published_on <= view.as_of for o in view.observations)
+    assert all(s.published_on <= view.as_of for s in view.sources)
+    # completion (Feb 2024) and the Sep 2026 tranche must not be visible
+    assert [e.event_type for e in view.events] == ["announcement"]
+    assert "acquirer_stake_held" not in {o.metric for o in view.observations}
+    assert view.excluded_after_as_of > 0
+
+
+def test_deal_date_payload_has_no_future_dates_anywhere():
+    """Every information-timing date anywhere in the response (incl. nested objects)
+    must be on or before as_of. period_end is excluded: a disclosed FY24 *estimate*
+    legitimately describes a period ending after the announcement."""
+    import re
+
+    view = build_deal_view(get_store(), DEAL)
+    payload = view.model_dump_json()
+    timing = re.findall(r'"(?:published_on|event_date|announced_on)":"(\d{4}-\d{2}-\d{2})"', payload)
+    assert timing, "expected timing fields in payload"
+    assert all(date.fromisoformat(d) <= view.as_of for d in timing)
+
+
+def test_post_acquisition_view_includes_later_disclosures():
+    view = build_deal_view(get_store(), DEAL, as_of=date(2026, 12, 6))
+    assert not view.is_deal_date_view
+    assert {e.event_type for e in view.events} == {"announcement", "completion", "tranche"}
+    stake = next(o for o in view.observations if o.metric == "acquirer_stake_held")
+    assert stake.value == 80
+
+
+def test_calculated_metrics_have_lineage_and_correct_values():
+    view = build_deal_view(get_store(), DEAL)
+    by_metric = {c.metric: c for c in view.calculated if c.metric == "ev_to_revenue_trailing"}
+    ev_rev = by_metric["ev_to_revenue_trailing"]
+    assert ev_rev.provenance is ProvenanceClass.CALCULATED
+    assert ev_rev.value == pytest.approx(7.2289, abs=1e-4)
+    assert set(ev_rev.inputs) == {"obs-cf-ev-100", "obs-cf-rev-fy23"}
+    growth = sorted(c.value for c in view.calculated if c.metric == "revenue_yoy_growth")
+    assert growth == pytest.approx([-13.8743, 22.8666], abs=1e-3)
+
+
+def test_unknown_deal_raises():
+    with pytest.raises(DealNotFound):
+        build_deal_view(get_store(), "nope")
+
+
+def _write(tmp_path, payload):
+    (tmp_path / "x.json").write_text(json.dumps(payload))
+    return tmp_path
+
+
+BASE_SOURCE = {
+    "id": "s1", "title": "t", "publisher": "p", "url": "https://example.com/a",
+    "tier": 4, "published_on": "2024-01-01", "retrieved_on": "2024-01-02",
+}
+BASE_COMPANY = {"id": "c1", "legal_name": "C", "short_name": "C", "company_type": "private", "country": "IN"}
+BASE_OBS = {
+    "id": "o1", "company_id": "c1", "metric": "m", "label": "l", "value": 1, "unit": "crore",
+    "period": "FY", "basis": "standalone", "provenance": "REPORTED", "source_id": "s1",
+    "published_on": "2024-01-01",
+}
+
+
+def test_integrity_rejects_verified_claim_from_secondary_source(tmp_path):
+    obs = {**BASE_OBS, "provenance": "VERIFIED"}
+    with pytest.raises(ValueError, match="VERIFIED"):
+        SeedStore(_write(tmp_path, {"sources": [BASE_SOURCE], "companies": [BASE_COMPANY], "observations": [obs]}))
+
+
+def test_integrity_rejects_unsourced_observation(tmp_path):
+    obs = {**BASE_OBS, "source_id": "missing"}
+    with pytest.raises(ValueError, match="unknown source"):
+        SeedStore(_write(tmp_path, {"sources": [BASE_SOURCE], "companies": [BASE_COMPANY], "observations": [obs]}))
+
+
+def test_integrity_accepts_reported_from_secondary(tmp_path):
+    store = SeedStore(_write(tmp_path, {"sources": [BASE_SOURCE], "companies": [BASE_COMPANY], "observations": [BASE_OBS]}))
+    assert len(store.observations) == 1

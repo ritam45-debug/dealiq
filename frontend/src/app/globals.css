@@ -1,0 +1,110 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans-condensed/500.css";
+@import "@fontsource/ibm-plex-sans-condensed/600.css";
+
+/* ---------------------------------------------------------------------------
+   DEALIQ design tokens
+   Ledger-grey paper (light) / graphite (dark). One user-selectable accent.
+   Provenance colours are semantic and identical in meaning across themes.
+   --------------------------------------------------------------------------- */
+:root {
+  --paper: #eef1f4;
+  --panel: #ffffff;
+  --panel-sunk: #f5f7f9;
+  --ink: #14202b;
+  --ink-2: #4a5866;
+  --ink-3: #75828f;
+  --rule: #d3dae1;
+  --rule-strong: #b4bec8;
+  --accent: #2f4ba8;
+  --accent-ink: #ffffff;
+  --focus: #2f4ba8;
+
+  --prov-verified: #0e7a5f;
+  --prov-reported: #a5650a;
+  --prov-calculated: #2a62b8;
+  --prov-estimated: #6d4bb5;
+  --prov-ai: #b0306f;
+
+  --danger: #b42318;
+  --ok: #0e7a5f;
+  --warn: #a5650a;
+}
+
+[data-theme="dark"] {
+  --paper: #161b21;
+  --panel: #1e252d;
+  --panel-sunk: #192027;
+  --ink: #e6ebf0;
+  --ink-2: #a9b4bf;
+  --ink-3: #7c8894;
+  --rule: #2e3842;
+  --rule-strong: #43505c;
+  --accent: #8ea4f0;
+  --accent-ink: #10172e;
+  --focus: #8ea4f0;
+
+  --prov-verified: #4cc79f;
+  --prov-reported: #e3a94a;
+  --prov-calculated: #78a8f2;
+  --prov-estimated: #b39af0;
+  --prov-ai: #ec7fb3;
+
+  --danger: #f2877d;
+  --ok: #4cc79f;
+  --warn: #e3a94a;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-panel: var(--panel);
+  --color-panel-sunk: var(--panel-sunk);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-cond: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Figures line up in columns everywhere. */
+.num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-cond);
+  letter-spacing: -0.005em;
+  line-height: 1.15;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
