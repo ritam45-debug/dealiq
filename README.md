@@ -4,21 +4,24 @@
 
 DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. Every number shows where it came from, and every deal can be viewed as of any date so that later information can't leak into a past decision.
 
-**Status: Phase 2 (Financial Data Foundation) in progress.** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design and the phase plan.
+**Status: Phase 3 (Financial Analysis & Valuation) in progress.** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design and the phase plan.
 
 | Works today | Arrives in |
 |---|---|
 | Overview workspace for the Tata Consumer – Capital Foods case study, built on Tata Consumer's own Reg 30 filing | — |
 | Point-in-time control: deal-date view (12 Jan 2024) vs any later date | — |
 | Provenance badges (Verified / Reported / Calculated / Estimated / AI-generated) with source tier and page | — |
-| Deterministic EV/Revenue and growth calculations with formulas and input lineage | — |
+| Deterministic EV/Revenue, YoY growth and EBITDA margin, with formulas and input lineage, grouped per-company so two companies' figures are never paired against each other | — |
+| Full deterministic ratio engine (profitability, liquidity, leverage, efficiency, common-size, horizontal/trend) — unit-tested against hand-calculated reference values; wired wherever matching observations exist | — |
+| Deterministic DCF engine (CAPM cost of equity, WACC, FCFF, Gordon terminal value, sensitivity grid) and comparable-companies/precedent-transaction engine — both unit-tested against hand-calculated reference values | — |
+| Financial Analysis (`/analysis`) and Valuation Centre (`/valuation`) real workspaces — show exactly which ratios/methods run on real sourced data vs which are built but blocked on unloaded inputs | — |
 | Source registry, dark/light theme, custom accent, crore/million number format | — |
 | Postgres/Supabase schema with pgvector, provenance guards and an immutable assumption audit trail | — |
 | Deal Origination: rule-based mandate parsing, screened against 3 sourced FMCG companies (see [limits](docs/ARCHITECTURE.md#4a-two-repositories-one-interface-and-what-ingestion-means-right-now)) | — |
 | Postgres-backed repository (same interface as the seed store; used automatically once `DATABASE_URL` is set) | — |
 | NSE/BSE announcement adapters — parsing logic only; live calls unverified in this environment, see link above | — |
 | Wider screening universe via verified NSE/BSE/SEC EDGAR ingestion | Phase 2 (ongoing) |
-| Ratio engine, DCF, comparables, precedents | Phase 3 |
+| TCPL balance sheet (liquidity/leverage ratios), peer market EVs for CCA, a multi-deal precedent set, DCF assumptions UI | Phase 3 (ongoing) |
 | Document RAG, LangGraph agents | Phase 4 |
 | Synergies, risk, structuring, EPS accretion/dilution, Devil's Advocate | Phase 5 |
 | Investment Committee memo | Phase 6 |
@@ -35,7 +38,8 @@ dealiq/
 │   │   ├── core/            config, DB check, rate limiting
 │   │   ├── models/          Pydantic models (provenance, deals)
 │   │   ├── repositories/    seed store + Postgres store (same interface)
-│   │   ├── services/        deal views, module registry, finance/ engine,
+│   │   ├── services/        deal views, module registry,
+│   │   │                    finance/ (ratios, DCF, comps — all pure & tested),
 │   │   │                    screening (Deal Origination), ingestion (NSE/BSE)
 │   │   └── data/            version-controlled, sourced seed data
 │   ├── scripts/seed_db.py   loads seed data into Postgres/Supabase
@@ -104,11 +108,11 @@ The health endpoint then reports `database: connected`, and `data_store.backend`
 ## Tests and checks
 
 ```bash
-cd backend && pytest -q                          # 48 tests (50 with DATABASE_URL set — see below)
+cd backend && pytest -q                          # 120 tests (127 with DATABASE_URL set — see below)
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
-The backend suite covers the finance functions against hand-calculated reference values, point-in-time filtering (including a check that no post-announcement date appears anywhere in the deal-date response), seed-data integrity rules, Deal Origination mandate parsing and screening, NSE/BSE adapter parsing (against synthetic schema fixtures — see [limits](docs/ARCHITECTURE.md#4a-two-repositories-one-interface-and-what-ingestion-means-right-now)), API endpoints and rate limiting. Two tests are `live_ingestion`-marked and skipped unless `DEALIQ_ALLOW_LIVE_INGESTION=1` is set on a host with real internet access; five more (`test_postgres_store.py`) run only when `DATABASE_URL` points at a reachable Postgres.
+The backend suite covers the finance functions (ratios, DCF, comparables/precedents) against hand-calculated reference values, point-in-time filtering (including a check that no post-announcement date appears anywhere in the deal-date response, and that calculated metrics never pair one company's figures against another's), seed-data integrity rules, Deal Origination mandate parsing and screening, NSE/BSE adapter parsing (against synthetic schema fixtures — see [limits](docs/ARCHITECTURE.md#4a-two-repositories-one-interface-and-what-ingestion-means-right-now)), API endpoints and rate limiting. Two tests are `live_ingestion`-marked and skipped unless `DEALIQ_ALLOW_LIVE_INGESTION=1` is set on a host with real internet access; five more (`test_postgres_store.py`) run only when `DATABASE_URL` points at a reachable Postgres.
 
 ## Environment variables
 

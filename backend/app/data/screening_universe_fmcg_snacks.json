@@ -1,6 +1,5 @@
 {
-  "_comment": "Deal Origination screening universe, Phase 2. Scope: 3 India-listed packaged-snacks/bakery FMCG companies, chosen to extend the Capital Foods case study's sector. This is NOT a market-wide universe — see 'notes' below and the Data Sources page.",
-
+  "_comment": "Deal Origination screening universe, Phase 2. Scope: 3 India-listed packaged-snacks/bakery FMCG companies, chosen to extend the Capital Foods case study's sector. This is NOT a market-wide universe \u2014 see 'notes' below and the Data Sources page.",
   "companies": [
     {
       "id": "bikaji",
@@ -8,10 +7,13 @@
       "short_name": "Bikaji",
       "company_type": "listed",
       "country": "IN",
-      "sector": "FMCG — Packaged Foods & Snacks",
+      "sector": "FMCG \u2014 Packaged Foods & Snacks",
       "nse_symbol": "BIKAJI",
       "bse_code": "543653",
-      "brands": ["Bikaji", "Bikaneri Bhujia"]
+      "brands": [
+        "Bikaji",
+        "Bikaneri Bhujia"
+      ]
     },
     {
       "id": "prataap-snacks",
@@ -19,10 +21,12 @@
       "short_name": "Prataap Snacks",
       "company_type": "listed",
       "country": "IN",
-      "sector": "FMCG — Packaged Foods & Snacks",
+      "sector": "FMCG \u2014 Packaged Foods & Snacks",
       "nse_symbol": "DIAMONDYD",
       "bse_code": "540724",
-      "brands": ["Yellow Diamond"]
+      "brands": [
+        "Yellow Diamond"
+      ]
     },
     {
       "id": "mrs-bectors",
@@ -30,17 +34,19 @@
       "short_name": "Mrs. Bectors",
       "company_type": "listed",
       "country": "IN",
-      "sector": "FMCG — Bakery & Packaged Foods",
+      "sector": "FMCG \u2014 Bakery & Packaged Foods",
       "nse_symbol": "BECTORFOOD",
       "bse_code": "543253",
-      "brands": ["Cremica", "English Oven"]
+      "brands": [
+        "Cremica",
+        "English Oven"
+      ]
     }
   ],
-
   "sources": [
     {
       "id": "src-prataap-fy24-results-bse",
-      "title": "FY2024 & Q4 FY2024 results press release — highest-ever annual EBITDA",
+      "title": "FY2024 & Q4 FY2024 results press release \u2014 highest-ever annual EBITDA",
       "publisher": "Prataap Snacks Limited via BSE",
       "url": "https://bseindia.com/xml-data/corpfiling/AttachHis/3fdf6e50-95e0-4aa3-b81c-ce94cd7b8b7a.pdf",
       "tier": 2,
@@ -66,10 +72,9 @@
       "tier": 2,
       "published_on": "2024-05-24",
       "retrieved_on": "2026-12-06",
-      "notes": "Management cited FY24 figures as rounded spoken approximations ('close to Rs 391 crore', 'close to Rs 62 crore'), not a line from the audited P&L, and did not state whether the EBITDA figure includes PLI income or full-year revenue in absolute terms. Not loaded as a numeric observation this phase — see notes."
+      "notes": "Management cited FY24 figures as rounded spoken approximations ('close to Rs 391 crore', 'close to Rs 62 crore'), not a line from the audited P&L, and did not state whether the EBITDA figure includes PLI income or full-year revenue in absolute terms. Not loaded as a numeric observation this phase \u2014 see notes."
     }
   ],
-
   "observations": [
     {
       "id": "obs-prataap-revenue-fy24",
@@ -139,7 +144,6 @@
       "verification": "auto_extracted",
       "note": "Release states Rs. 531.2 million, up 162% YoY."
     },
-
     {
       "id": "obs-bectors-revenue-fy24",
       "company_id": "mrs-bectors",
@@ -205,12 +209,12 @@
       "verification": "auto_extracted"
     }
   ],
-
   "notes": [
-    "Screening universe is intentionally small (3 companies) and limited to India-listed packaged snacks/bakery FMCG, chosen to extend the Capital Foods case study's sector. It is not a market screen and must not be read as 'the top 3 candidates' — it is what has been ingested so far.",
+    "Screening universe is intentionally small (3 companies) and limited to India-listed packaged snacks/bakery FMCG, chosen to extend the Capital Foods case study's sector. It is not a market screen and must not be read as 'the top 3 candidates' \u2014 it is what has been ingested so far.",
     "Bikaji Foods International is registered in the universe (for sector completeness) but carries no FY2024 financial observations this phase: the only available source in hand (the Q4 FY24 earnings call transcript) gives rounded, spoken approximations ('close to Rs 391 crore' EBITDA, 'close to Rs 62 crore' PAT) without stating whether revenue/EBITDA are consolidated or include PLI income, so no number was loaded rather than risk a misleading figure. It is therefore excluded from any ranked result that filters on revenue or EBITDA, with that reason shown. Pulling Bikaji's FY24 annual report P&L is a follow-up ingestion task.",
     "Prataap Snacks' FY2024 revenue/EBITDA basis (standalone vs consolidated) is not stated in the press release used as the source; stored with basis 'not_stated', consistent with how the Capital Foods case study handles the same gap.",
     "All figures are single-period (FY2024, year ended 31 March 2024) annual results; no quarterly or trailing-twelve-month figures are loaded.",
-    "Mandate parsing in this phase is deterministic rule-based keyword/number extraction, not an LLM — see docs/ARCHITECTURE.md Deal Origination section."
+    "Mandate parsing in this phase is deterministic rule-based keyword/number extraction, not an LLM \u2014 see docs/ARCHITECTURE.md Deal Origination section.",
+    "No market enterprise value or market capitalisation is loaded for Prataap Snacks or Mrs Bector's Food Specialities, so the Phase 3 Comparable Companies Analysis (CCA) engine cannot yet derive real EV/EBITDA or P/E trading multiples from this universe. Only the single Capital Foods precedent transaction (EV Rs 5,100 crore / FY2022-23 revenue Rs 705.5 crore = 7.23x) is currently usable as a real, sourced input to the Precedent Transactions method. Loading a same-day market quote (NSE/BSE closing price x shares outstanding) for the listed peers is a follow-up ingestion task."
   ]
 }

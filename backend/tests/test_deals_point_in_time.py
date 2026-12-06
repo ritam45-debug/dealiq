@@ -54,6 +54,37 @@ def test_calculated_metrics_have_lineage_and_correct_values():
     assert growth == pytest.approx([-13.8743, 22.8666], abs=1e-3)
 
 
+def test_calculated_metrics_never_mix_two_companies():
+    """Revenue, EBITDA, etc. from the acquirer (TCPL) and the target (Capital
+    Foods) must never be paired against each other just because they sort
+    next to each other by period_end (both companies have 31 March FY-ends).
+    """
+    view = build_deal_view(get_store(), DEAL, as_of=date(2026, 12, 6))
+    for cm in view.calculated:
+        obs_by_id = {o.id: o for o in view.observations}
+        companies = {obs_by_id[input_id].company_id for input_id in cm.inputs if input_id in obs_by_id}
+        assert len(companies) == 1, f"{cm.metric} ({cm.label}) mixed inputs from {companies}"
+
+
+def test_ebitda_margin_calculated_for_tcpl_fy24():
+    view = build_deal_view(get_store(), DEAL, as_of=date(2026, 12, 6))
+    margins = {c.label: c for c in view.calculated if c.metric == "ebitda_margin_calculated"}
+    tcpl_margin = margins["EBITDA margin (FY2023-24)"]
+    assert tcpl_margin.provenance is ProvenanceClass.CALCULATED
+    # 2323 / 15206 * 100 = 15.2769...
+    assert tcpl_margin.value == pytest.approx(15.2769, abs=1e-3)
+    assert set(tcpl_margin.inputs) == {"obs-tcpl-ebitda-fy24", "obs-tcpl-revenue-fy24"}
+
+
+def test_ev_to_revenue_only_attributed_to_the_company_that_owns_the_ev():
+    """Capital Foods is the only party with a deal_enterprise_value_100pct
+    observation; EV/Revenue must not also be computed against TCPL's revenue."""
+    view = build_deal_view(get_store(), DEAL, as_of=date(2026, 12, 6))
+    ev_metrics = [c for c in view.calculated if c.metric == "ev_to_revenue_trailing"]
+    assert len(ev_metrics) == 1
+    assert "obs-cf-ev-100" in ev_metrics[0].inputs
+
+
 def test_unknown_deal_raises():
     with pytest.raises(DealNotFound):
         build_deal_view(get_store(), "nope")

@@ -10,6 +10,7 @@ from datetime import date
 from app.models.deal import DealView
 from app.models.provenance import CalculatedMetric, Observation
 from app.repositories.base import Store
+from app.services.finance import ratios as fin_ratios
 from app.services.finance.multiples import ev_to_revenue, yoy_growth
 
 
@@ -30,38 +31,73 @@ def _latest(obs: list[Observation], metric: str) -> Observation | None:
 
 
 def _calculated(obs: list[Observation], as_of: date) -> list[CalculatedMetric]:
+    """Deterministic metrics computed from stored observations.
+
+    Everything here is grouped by company_id first: revenue, EBITDA, etc. from
+    two different companies must never be paired against each other just
+    because their period_end dates happen to be close or tie (e.g. two
+    companies both reporting a 31 March FY-end). Grouping by company is what
+    prevents that.
+    """
     out: list[CalculatedMetric] = []
     ev = _latest(obs, "deal_enterprise_value_100pct")
-    revenues = sorted(
-        (o for o in obs if o.metric == "revenue_from_operations" and o.period_end),
-        key=lambda o: o.period_end,
-    )
-    if ev and revenues:
-        latest = revenues[-1]
-        if ev.currency == latest.currency and ev.unit == latest.unit:
+
+    company_ids = {o.company_id for o in obs}
+    for company_id in company_ids:
+        company_obs = [o for o in obs if o.company_id == company_id]
+
+        revenues = sorted(
+            (o for o in company_obs if o.metric == "revenue_from_operations" and o.period_end),
+            key=lambda o: o.period_end,
+        )
+
+        if ev and ev.company_id == company_id and revenues:
+            latest = revenues[-1]
+            if ev.currency == latest.currency and ev.unit == latest.unit:
+                out.append(
+                    CalculatedMetric(
+                        metric="ev_to_revenue_trailing",
+                        label=f"EV / Revenue ({latest.period})",
+                        value=round(ev_to_revenue(ev.value, latest.value), 4),
+                        unit="x",
+                        formula="Enterprise value (100%) ÷ revenue from operations, latest reported full year",
+                        inputs=[ev.id, latest.id],
+                        as_of=as_of,
+                    )
+                )
+
+        for prev, cur in zip(revenues, revenues[1:]):
             out.append(
                 CalculatedMetric(
-                    metric="ev_to_revenue_trailing",
-                    label=f"EV / Revenue ({latest.period})",
-                    value=round(ev_to_revenue(ev.value, latest.value), 4),
-                    unit="x",
-                    formula="Enterprise value (100%) ÷ revenue from operations, latest reported full year",
-                    inputs=[ev.id, latest.id],
+                    metric="revenue_yoy_growth",
+                    label=f"Revenue growth {cur.period}",
+                    value=round(yoy_growth(cur.value, prev.value) * 100, 4),
+                    unit="percent",
+                    formula=f"{cur.period} revenue ÷ {prev.period} revenue − 1",
+                    inputs=[prev.id, cur.id],
                     as_of=as_of,
                 )
             )
-    for prev, cur in zip(revenues, revenues[1:]):
-        out.append(
-            CalculatedMetric(
-                metric="revenue_yoy_growth",
-                label=f"Revenue growth {cur.period}",
-                value=round(yoy_growth(cur.value, prev.value) * 100, 4),
-                unit="percent",
-                formula=f"{cur.period} revenue ÷ {prev.period} revenue − 1",
-                inputs=[prev.id, cur.id],
-                as_of=as_of,
-            )
-        )
+
+        # EBITDA margin: same company, same period, matched on period rather than
+        # just "latest of each" so we never divide one company's FY24 EBITDA by
+        # another period's revenue.
+        ebitdas = [o for o in company_obs if o.metric == "ebitda"]
+        for ebitda_obs in ebitdas:
+            matching_revenue = next((r for r in revenues if r.period == ebitda_obs.period), None)
+            if matching_revenue and ebitda_obs.currency == matching_revenue.currency and ebitda_obs.unit == matching_revenue.unit:
+                out.append(
+                    CalculatedMetric(
+                        metric="ebitda_margin_calculated",
+                        label=f"EBITDA margin ({ebitda_obs.period})",
+                        value=round(fin_ratios.ebitda_margin(ebitda_obs.value, matching_revenue.value) * 100, 4),
+                        unit="percent",
+                        formula=f"EBITDA ÷ revenue from operations, {ebitda_obs.period}",
+                        inputs=[ebitda_obs.id, matching_revenue.id],
+                        as_of=as_of,
+                    )
+                )
+
     return out
 
 

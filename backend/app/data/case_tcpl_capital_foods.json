@@ -3,7 +3,7 @@
   "sources": [
     {
       "id": "src-tcpl-reg30-2024-01-12",
-      "title": "Disclosure under Regulation 30 — acquisition of Capital Foods Private Limited (Annexure I)",
+      "title": "Disclosure under Regulation 30 \u2014 acquisition of Capital Foods Private Limited (Annexure I)",
       "publisher": "Tata Consumer Products Ltd via BSE",
       "url": "https://www.bseindia.com/xml-data/corpfiling/AttachHis/4c77fffc-daff-4dad-8633-13be1e459dfe.pdf",
       "tier": 1,
@@ -23,13 +23,13 @@
     },
     {
       "id": "src-tcpl-investor-pres-2024-01-12",
-      "title": "Proposed Acquisition of Capital Foods and Organic India — investor presentation",
+      "title": "Proposed Acquisition of Capital Foods and Organic India \u2014 investor presentation",
       "publisher": "Tata Consumer Products Ltd via NSE",
       "url": "https://nsearchives.nseindia.com/corporate/TATACONSUM_12012024224028_TCPL_Acquisition_Investor_presentation_sd.pdf",
       "tier": 2,
       "published_on": "2024-01-12",
       "retrieved_on": "2026-12-06",
-      "notes": "Contains Capital Foods financials/transaction overview and synergy sections. Not yet extracted — Phase 2 ingestion target."
+      "notes": "Contains Capital Foods financials/transaction overview and synergy sections. Not yet extracted \u2014 Phase 2 ingestion target."
     },
     {
       "id": "src-moneyworks-2024-02-02",
@@ -50,6 +50,26 @@
       "published_on": "2026-09-01",
       "retrieved_on": "2026-12-06",
       "notes": "Post-acquisition disclosure. Consideration for the residual stake not stated."
+    },
+    {
+      "id": "src-tcpl-pr-fy24-2024-04-23",
+      "title": "Press Release: Results for the Quarter and Year ended 31st March 2024",
+      "publisher": "Tata Consumer Products Limited (via BSE corporate filing)",
+      "url": "https://www.bseindia.com/xml-data/corpfiling/AttachHis/e08fac01-1647-4e59-a37d-f811b3e1a9d9.pdf",
+      "tier": 2,
+      "published_on": "2024-04-23",
+      "retrieved_on": "2026-12-06",
+      "notes": "Consolidated results press release filed with BSE. States FY24 Revenue from Operations Rs 15,206 crore (+10%), EBITDA Rs 2,323 crore (+24%), and 'Profit before exceptional items' Rs 2,023 crore (+24%) for the full year. Does not state EBITDA margin, PBT, PAT/net profit, EPS, or balance sheet figures."
+    },
+    {
+      "id": "src-tcpl-pr-fy23-2023-04-25",
+      "title": "Press Release: Results for the Quarter and Year ended 31st March 2023",
+      "publisher": "Tata Consumer Products Limited",
+      "url": "https://www.tataconsumer.com/sites/g/files/gfwrlq316/files/2023-04/Q4FY23%20Press%20release%20vf.pdf",
+      "tier": 2,
+      "published_on": "2023-04-25",
+      "retrieved_on": "2026-12-06",
+      "notes": "Consolidated results press release. States FY23 Revenue from Operations Rs 13,783 crore (+11%). Used as the prior-year comparative for FY24 trend/growth ratios. Does not state EBITDA, PAT, or balance sheet figures."
     }
   ],
   "companies": [
@@ -59,7 +79,7 @@
       "short_name": "Tata Consumer",
       "company_type": "listed",
       "country": "IN",
-      "sector": "FMCG — Food & Beverages",
+      "sector": "FMCG \u2014 Food & Beverages",
       "nse_symbol": "TATACONSUM",
       "bse_code": "500800",
       "cin": "L15491WB1962PLC031425",
@@ -71,19 +91,22 @@
       "short_name": "Capital Foods",
       "company_type": "private",
       "country": "IN",
-      "sector": "FMCG — Packaged foods & condiments",
-      "brands": ["Ching's Secret", "Smith & Jones"]
+      "sector": "FMCG \u2014 Packaged foods & condiments",
+      "brands": [
+        "Ching's Secret",
+        "Smith & Jones"
+      ]
     }
   ],
   "deals": [
     {
       "id": "tcpl-capital-foods-2024",
-      "name": "Tata Consumer Products — Capital Foods",
+      "name": "Tata Consumer Products \u2014 Capital Foods",
       "acquirer_id": "tcpl",
       "target_id": "capital-foods",
       "status": "Phased acquisition in progress",
       "announced_on": "2024-01-12",
-      "summary": "Board-approved acquisition of up to 100% of Capital Foods in phases: 75% upfront, balance within three years, all-cash, at an enterprise value of ₹5,100 crore for 100% on a no cash/no debt basis.",
+      "summary": "Board-approved acquisition of up to 100% of Capital Foods in phases: 75% upfront, balance within three years, all-cash, at an enterprise value of \u20b95,100 crore for 100% on a no cash/no debt basis.",
       "events": [
         {
           "id": "ev-announce",
@@ -218,7 +241,7 @@
       "id": "obs-cf-turnover-est-fy24-low",
       "company_id": "capital-foods",
       "metric": "turnover_company_estimate_low",
-      "label": "FY2023-24 turnover — company estimate (low end)",
+      "label": "FY2023-24 turnover \u2014 company estimate (low end)",
       "value": 750,
       "currency": "INR",
       "unit": "crore",
@@ -236,7 +259,7 @@
       "id": "obs-cf-turnover-est-fy24-high",
       "company_id": "capital-foods",
       "metric": "turnover_company_estimate_high",
-      "label": "FY2023-24 turnover — company estimate (high end)",
+      "label": "FY2023-24 turnover \u2014 company estimate (high end)",
       "value": 770,
       "currency": "INR",
       "unit": "crore",
@@ -254,7 +277,7 @@
       "id": "obs-cf-shares",
       "company_id": "capital-foods",
       "metric": "equity_shares_outstanding",
-      "label": "Paid-up equity shares (₹10 each)",
+      "label": "Paid-up equity shares (\u20b910 each)",
       "value": 3499619,
       "currency": null,
       "unit": "shares",
@@ -280,7 +303,61 @@
       "source_id": "src-tcpl-nse-2026-09-01",
       "published_on": "2026-09-01",
       "verification": "auto_extracted",
-      "note": "27,95,533 equity shares of ₹10 each."
+      "note": "27,95,533 equity shares of \u20b910 each."
+    },
+    {
+      "id": "obs-tcpl-revenue-fy24",
+      "company_id": "tcpl",
+      "metric": "revenue_from_operations",
+      "label": "Revenue from operations, FY2023-24 (consolidated)",
+      "value": 15206,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2023-24",
+      "period_end": "2024-03-31",
+      "basis": "consolidated",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-pr-fy24-2024-04-23",
+      "source_page": 1,
+      "published_on": "2024-04-23",
+      "verification": "auto_extracted",
+      "note": "Press release states this is up 10% YoY; no absolute FY23 figure given in this source (see obs-tcpl-revenue-fy23 for the FY23 comparative figure, sourced separately)."
+    },
+    {
+      "id": "obs-tcpl-ebitda-fy24",
+      "company_id": "tcpl",
+      "metric": "ebitda",
+      "label": "EBITDA, FY2023-24 (consolidated)",
+      "value": 2323,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2023-24",
+      "period_end": "2024-03-31",
+      "basis": "consolidated",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-pr-fy24-2024-04-23",
+      "source_page": 1,
+      "published_on": "2024-04-23",
+      "verification": "auto_extracted",
+      "note": "Press release states this is up 24% YoY. EBITDA margin is not stated numerically in this source (only described qualitatively as 'significant expansion')."
+    },
+    {
+      "id": "obs-tcpl-revenue-fy23",
+      "company_id": "tcpl",
+      "metric": "revenue_from_operations",
+      "label": "Revenue from operations, FY2022-23 (consolidated)",
+      "value": 13783,
+      "currency": "INR",
+      "unit": "crore",
+      "period": "FY2022-23",
+      "period_end": "2023-03-31",
+      "basis": "consolidated",
+      "provenance": "VERIFIED",
+      "source_id": "src-tcpl-pr-fy23-2023-04-25",
+      "source_page": 1,
+      "published_on": "2023-04-25",
+      "verification": "auto_extracted",
+      "note": "Prior-year comparative for FY24 trend/growth ratios."
     }
   ],
   "limitations": [
@@ -288,6 +365,6 @@
     "The cash actually paid for the 75% tranche (equity value after net cash/debt adjustments) is not stated in the disclosure; only the 100% enterprise value is.",
     "The disclosure does not say whether revenue figures are standalone or consolidated; they are stored with basis 'not stated'.",
     "All seed figures were auto-extracted from the source PDFs and await an analyst page check.",
-    "Tata Consumer consolidated financials are not yet loaded (Phase 2). Capital Foods figures are never mixed with them."
+    "Tata Consumer (TCPL) consolidated financials are partially loaded (Phase 3): FY24 and FY23 revenue, and FY24 EBITDA, are sourced from BSE/company press releases (tier 2). TCPL's EBITDA margin, PBT, PAT, EPS and full balance sheet (assets, liabilities, debt, equity, working-capital lines) are NOT yet loaded \u2014 secondary aggregators gave inconsistent figures for these (e.g. differing total-asset numbers across sources for the same period) and were rejected rather than used. As a result, profitability ratios (EBITDA margin, revenue growth) can be computed for TCPL from real data, but liquidity, leverage and most efficiency ratios cannot yet be computed for TCPL until a correctly-dated primary FY24 balance-sheet filing is sourced. Capital Foods figures are never mixed with TCPL's."
   ]
 }
