@@ -2,8 +2,9 @@
 
 Skipped automatically if DATABASE_URL isn't set or the database isn't
 reachable — these are integration tests against a real local Postgres, not
-unit tests. Run `backend/scripts/seed_postgres.py` against DATABASE_URL first
-(see its docstring) so the tables have data to load.
+unit tests. Apply supabase/migrations/*.sql and run
+`python -m scripts.seed_db` against DATABASE_URL first (see README's
+"Database" section) so the tables have data to load.
 """
 
 import os

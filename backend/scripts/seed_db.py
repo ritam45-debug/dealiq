@@ -65,9 +65,22 @@ def main() -> int:
                  o.basis.value, o.provenance.value, o.source_id, o.source_page, o.published_on,
                  o.verification.value, o.note),
             )
+        # Phase 2: narrative notes (migration 0002). Re-inserted idempotently by
+        # clearing and re-writing per deal/dataset, since these are plain text
+        # rows with no natural unique key to upsert on.
+        for deal_id, deal_notes in store.limitations.items():
+            cur.execute("delete from deal_limitations where deal_id = %s", (deal_id,))
+            for note in deal_notes:
+                cur.execute("insert into deal_limitations (deal_id, note) values (%s, %s)", (deal_id, note))
+        for dataset, dataset_notes in store.notes.items():
+            cur.execute("delete from dataset_notes where dataset = %s", (dataset,))
+            for note in dataset_notes:
+                cur.execute("insert into dataset_notes (dataset, note) values (%s, %s)", (dataset, note))
         conn.commit()
     print(f"Seeded {len(store.sources)} sources, {len(store.companies)} companies, "
-          f"{len(store.deals)} deals, {len(store.observations)} observations.")
+          f"{len(store.deals)} deals, {len(store.observations)} observations, "
+          f"{sum(len(v) for v in store.limitations.values())} deal-limitation notes, "
+          f"{sum(len(v) for v in store.notes.values())} dataset notes.")
     return 0
 
 
