@@ -188,6 +188,93 @@ export class ApiError extends Error {
   }
 }
 
+// --- Company Intelligence (Phase 4) ---
+
+export interface DocumentSummary {
+  id: string;
+  company_id: string | null;
+  deal_id: string | null;
+  file_name: string;
+  page_count: number;
+  parse_status: string;
+  uploaded_at: string;
+}
+
+export interface UploadDocumentResult {
+  document_id: string;
+  file_name: string;
+  page_count: number;
+  chunk_count: number;
+  parse_status: string;
+  sha256: string;
+}
+
+export interface Citation {
+  document_id: string;
+  file_name: string;
+  page_number: number;
+  similarity: number;
+}
+
+export interface IntelligenceAskResult {
+  question: string;
+  answer: string | null;
+  provenance: ProvenanceClass | null;
+  citations: Citation[];
+}
+
+async function handleJsonResponse<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      detail = (await res.json()).detail ?? detail;
+    } catch {}
+    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${res.status})`, res.status);
+  }
+  return res.json() as Promise<T>;
+}
+
+export async function uploadDocument(file: File, opts?: { companyId?: string; dealId?: string }): Promise<UploadDocumentResult> {
+  const form = new FormData();
+  form.append("file", file);
+  if (opts?.companyId) form.append("company_id", opts.companyId);
+  if (opts?.dealId) form.append("deal_id", opts.dealId);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/v1/documents`, { method: "POST", body: form });
+  } catch {
+    throw new ApiError(`Can't reach the DEALIQ API at ${API_BASE}. Start the backend (see README) and retry.`);
+  }
+  return handleJsonResponse<UploadDocumentResult>(res);
+}
+
+export async function embedDocument(documentId: string): Promise<{ document_id: string; chunks_embedded: number; chunks_already_embedded: number }> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/v1/documents/${documentId}/embed`, { method: "POST" });
+  } catch {
+    throw new ApiError(`Can't reach the DEALIQ API at ${API_BASE}. Start the backend (see README) and retry.`);
+  }
+  return handleJsonResponse(res);
+}
+
+export async function askIntelligence(question: string, signal?: AbortSignal): Promise<IntelligenceAskResult> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/v1/intelligence/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+      signal,
+      cache: "no-store",
+    });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError(`Can't reach the DEALIQ API at ${API_BASE}. Start the backend (see README) and retry.`);
+  }
+  return handleJsonResponse<IntelligenceAskResult>(res);
+}
+
 export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {

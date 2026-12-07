@@ -16,7 +16,7 @@ from app.services.documents.parsing import PdfParseError
 from app.services.documents.retrieval import search_similar_chunks
 from app.services.documents.storage import DocumentsUnavailable, InvalidUpload, get_document_chunks, ingest_pdf, list_documents
 from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnavailable
-from app.services.agents.graph import build_deal_graph
+from app.services.agents.graph import build_deal_graph, company_intelligence_node
 from app.services.agents.state import DealContext
 from app.services.modules import MODULES, ModuleInfo
 from app.services.screening import SCREENING_FILE_STEM, run_screen
@@ -254,4 +254,36 @@ def run_agents(req: AgentRunRequest) -> dict:
             }
             for t in result.get("agent_trace") or []
         ],
+    }
+
+
+class IntelligenceAskRequest(BaseModel):
+    question: str
+
+
+@router.post("/intelligence/ask")
+def intelligence_ask(req: IntelligenceAskRequest) -> dict:
+    """Document Q&A only — runs just the Company Intelligence agent (pgvector
+    retrieval + cited LLM answer), with no deal context required. Separate
+    from /agents/run because asking a question about uploaded documents
+    shouldn't require picking a deal first; the full 10-agent pipeline is
+    for deal-level runs where Research also needs a deal_id."""
+    question = req.question.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="question must not be empty")
+    # deal_id is unused by this node; a placeholder keeps DealContext's
+    # required field satisfied without implying this question is about any
+    # particular deal.
+    state = DealContext(deal_id="_ad_hoc_document_question", as_of=date.today(), qa_question=question)
+    result = company_intelligence_node(state)
+    trace = result.get("agent_trace") or []
+    detail = trace[0].detail if trace else None
+    status = trace[0].status if trace else "error"
+    if status == "error":
+        raise HTTPException(status_code=502, detail=detail or "Company Intelligence agent failed.")
+    return {
+        "question": question,
+        "answer": result.get("qa_answer"),
+        "provenance": result.get("qa_provenance"),
+        "citations": [c.model_dump() for c in result.get("qa_citations") or []],
     }

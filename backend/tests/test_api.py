@@ -110,3 +110,69 @@ def test_agents_run_endpoint_unknown_deal_records_error_not_500(monkeypatch):
     assert r.status_code == 200
     statuses = {t["agent"]: t["status"] for t in r.json()["agent_trace"]}
     assert statuses["research"] == "error"
+
+
+def test_intelligence_ask_rejects_empty_question():
+    r = client.post("/api/v1/intelligence/ask", json={"question": "   "})
+    assert r.status_code == 422
+
+
+def test_intelligence_ask_no_matching_chunks_returns_honest_answer(monkeypatch):
+    from app.services.agents import graph as agent_graph
+
+    monkeypatch.setattr(agent_graph, "search_similar_chunks", lambda *a, **k: [])
+
+    r = client.post("/api/v1/intelligence/ask", json={"question": "What was FY24 revenue?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert "no relevant document excerpts" in body["answer"].lower()
+    assert body["citations"] == []
+
+
+def test_intelligence_ask_returns_cited_answer(monkeypatch):
+    from app.services.agents import graph as agent_graph
+    from app.services.documents.retrieval import RetrievedChunk
+
+    chunk = RetrievedChunk(
+        document_id="doc-1",
+        file_name="filing.pdf",
+        page_number=3,
+        chunk_index=0,
+        content="Revenue grew 12% YoY.",
+        similarity=0.91,
+    )
+    monkeypatch.setattr(agent_graph, "search_similar_chunks", lambda *a, **k: [chunk])
+
+    class _FakeLLM:
+        def complete(self, system_prompt, user_prompt):
+            assert "Revenue grew 12% YoY" in user_prompt
+            return "Revenue grew 12% YoY (p. 3)."
+
+    monkeypatch.setattr(agent_graph, "get_llm_client", lambda: _FakeLLM())
+
+    r = client.post("/api/v1/intelligence/ask", json={"question": "How did revenue grow?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["answer"] == "Revenue grew 12% YoY (p. 3)."
+    assert body["provenance"] == "AI_GENERATED"
+    assert body["citations"] == [
+        {"document_id": "doc-1", "file_name": "filing.pdf", "page_number": 3, "similarity": 0.91}
+    ]
+
+
+def test_intelligence_ask_upstream_failure_returns_502(monkeypatch):
+    from app.services.agents import graph as agent_graph
+    from app.services.documents.retrieval import RetrievedChunk
+    from app.services.agents.llm import LLMCallFailed
+
+    chunk = RetrievedChunk(document_id="d", file_name="f.pdf", page_number=1, chunk_index=0, content="x", similarity=0.5)
+    monkeypatch.setattr(agent_graph, "search_similar_chunks", lambda *a, **k: [chunk])
+
+    class _FailingLLM:
+        def complete(self, system_prompt, user_prompt):
+            raise LLMCallFailed("boom")
+
+    monkeypatch.setattr(agent_graph, "get_llm_client", lambda: _FailingLLM())
+
+    r = client.post("/api/v1/intelligence/ask", json={"question": "anything"})
+    assert r.status_code == 502

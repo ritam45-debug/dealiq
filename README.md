@@ -25,7 +25,8 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | Document upload: PDF text extraction and page-aware chunking, stored in Postgres (`POST /api/v1/documents`) | — |
 | Embeddings + pgvector similarity search (`GET /api/v1/intelligence/search`) | — |
 | 10-agent LangGraph skeleton (`POST /api/v1/agents/run`): Research drafts a deal brief, Company Intelligence does RAG Q&A with page citations; the other 8 agents are honest stubs | — |
-| Company Intelligence frontend workspace (upload, ask-a-question, citations UI) | Phase 4 (ongoing) |
+| Company Intelligence frontend workspace (`/intelligence` — upload, index, ask-a-question with citations, `POST /api/v1/intelligence/ask`) | — |
+| Segment & governance analysis | Phase 4 (ongoing) |
 | Synergies, risk, structuring, EPS accretion/dilution, Devil's Advocate | Phase 5 |
 | Investment Committee memo | Phase 6 |
 
@@ -111,7 +112,7 @@ The health endpoint then reports `database: connected`, and `data_store.backend`
 ## Tests and checks
 
 ```bash
-cd backend && pytest -q                          # 167 tests (184 with DATABASE_URL set — see below)
+cd backend && pytest -q                          # 171 tests (188 with DATABASE_URL set — see below)
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 

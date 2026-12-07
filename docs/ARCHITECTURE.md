@@ -58,7 +58,7 @@ Status: **Phase 3 (Financial Analysis & Valuation) complete; Phase 4 (Document I
 |---|--------|-------|-----------------|-------|
 | — | Overview | `/` | `api/overview` | 1 ✅ |
 | 1 | Deal Origination | `/origination` | `services/screening` | 2 ✅ (foundation) |
-| 2 | Company Intelligence | `/intelligence` | `services/documents`, `services/embeddings`, `services/agents` | 4 ✅ (foundation — upload/parse/chunk/embed/retrieve/ask; see §4c, §5b, §5c) |
+| 2 | Company Intelligence | `/intelligence` | `services/documents`, `services/embeddings`, `services/agents` | 4 ✅ (foundation — upload/parse/chunk/embed/retrieve/ask, with a working frontend workspace; see §4c, §5b, §5c, §5d) |
 | 3 | Financial Analysis | `/analysis` | `services/finance/ratios` | 3 ✅ (foundation — see §4b) |
 | 4 | Valuation Centre | `/valuation` | `services/finance/{dcf,comps}` | 3 ✅ (foundation — see §4b) |
 | 5 | Synergy Analysis | `/synergies` | `services/finance/synergies` | 5 |
@@ -120,7 +120,7 @@ The CCA and DCF engines are fully built and tested but have no live assumption/m
 
 API: `POST /api/v1/documents` (multipart upload: `file`, optional `company_id`/`deal_id`/`source_id` form fields — validated against the database if given), `GET /api/v1/documents` (list), `GET /api/v1/documents/{id}/chunks`. No frontend page yet for this — that's part of the Company Intelligence workspace build, still to come.
 
-Embeddings and pgvector retrieval are now built on top of this — see §5b. A LangGraph agent now turns retrieval into a cited answer — see §5c. **What Phase 4 still needs**: the Company Intelligence frontend workspace (upload, ask-a-question, citations) to call these endpoints.
+Embeddings and pgvector retrieval are now built on top of this — see §5b. A LangGraph agent now turns retrieval into a cited answer — see §5c. The `/intelligence` frontend page (upload, index, ask-a-question with citations) is built against this and `POST /api/v1/intelligence/ask`. Phase 4's remaining open item is Segment & governance analysis, deferred to a later phase.
 
 ---
 
@@ -180,6 +180,12 @@ The other 8 agents (`origination`, `financial_analyst`, `valuation`, `synergy`, 
 API: `POST /api/v1/agents/run` — body `{deal_id, as_of?, qa_question?}`, returns `research_brief`/`research_provenance`, `qa_answer`/`qa_provenance`/`qa_citations`, and the full `agent_trace`. Always `200` (partial failure is a normal, visible graph outcome, not an HTTP error) unless the request body itself is malformed.
 
 Verification: `tests/test_agent_llm.py` (provider dispatch, Gemini success/empty-response/exception paths, all against a mocked `google.genai.Client` — same "LLM boundary is one mockable seam" approach as §5b) and `tests/test_agent_graph.py` (both real nodes' success/empty/error paths with a mocked `LLMClient`, plus a structural test asserting the compiled graph's node set matches the 10 agent names, and an end-to-end invocation asserting `agent_trace` runs in the documented order with stub agents correctly marked `not_implemented`). The same sandbox network restriction documented in §5b applies here too — no live Gemini call from inside this sandbox — so these are all mocked-LLM tests; `tests/test_embeddings_gemini.py::test_embed_texts_live_call`'s `live_llm` marker is the one real-call path, and it covers the same underlying client this module uses.
+
+### 5d. `POST /api/v1/intelligence/ask` and the Company Intelligence frontend workspace
+
+Asking a question about an uploaded document doesn't need a deal picked first — `POST /api/v1/agents/run` requires a `deal_id` because Research needs one, but Company Intelligence Q&A doesn't. `intelligence_ask()` in `app/api/routes.py` calls `company_intelligence_node()` directly (not the full graph) with a placeholder `deal_id` the node never reads, so the frontend's document-Q&A flow stays decoupled from deal selection. It maps the node's own `agent_trace` entry back to an HTTP status: `200` with the cited answer on success, `502` with the node's own error detail if retrieval or the LLM call failed (so the same sandbox-blocked-Gemini message from §5b surfaces here too, not a generic failure), `422` for an empty question.
+
+The `/intelligence` page (`frontend/src/app/intelligence/page.tsx`) is the Phase 4 Company Intelligence workspace: upload a PDF (`POST /api/v1/documents`), list what's uploaded (`GET /api/v1/documents`), index a document on demand (`POST /api/v1/documents/{id}/embed` — a button, not automatic, since embedding costs a Gemini call per chunk), then ask a question and see the cited answer with a provenance badge (`AI_GENERATED`) and a citation chip per source page. Verified end-to-end over real HTTP against a locally running Postgres: a real PDF built with `reportlab` was uploaded and listed correctly (`page_count: 2, chunk_count: 2`), and both `/documents/{id}/embed` and `/intelligence/ask` correctly returned the same sandbox-network `502` documented in §5b rather than a silent failure or a fabricated answer — confirming the whole chain (upload → list → index → ask) wires together correctly end to end, modulo the one external call this sandbox cannot make.
 
 ---
 
