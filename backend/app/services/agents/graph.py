@@ -1,18 +1,24 @@
 """LangGraph skeleton for the 10-agent deal-analysis pipeline.
 
-Only two nodes are actually implemented this phase: `research` and
-`company_intelligence` — the two named in the Phase 4 plan ("at least
-Research + Company Intelligence Q&A using real Gemini calls"). The other
-eight are honest stubs: each records an `agent_trace` entry with
-status="not_implemented" and leaves its DealContext field untouched, rather
-than fabricating a financial_analyst_notes / valuation_notes / etc. string
-that would look like real agent output. Wiring them up is later Phase 4/5/6
-work (docs/ARCHITECTURE.md §5).
+Seven of the ten nodes are now implemented: `research`, `company_intelligence`
+(Phase 4), and `synergy`, `risk`, `structuring`, `devils_advocate`,
+`investment_committee` (Phase 5/6). `financial_analyst` and `valuation`
+remain honest stubs — the deterministic engines they'd narrate over already
+run directly in the Financial Analysis and Valuation Centre modules (see
+docs/ARCHITECTURE.md §4b), so an agent narrating them is deferred rather
+than built on top of an engine that isn't itself wired to real TCPL/Capital
+Foods inputs yet.
 
 Every node that does call an LLM builds its prompt from only what's already
 in DealContext or fetched here via deterministic calls (get_store(),
-search_similar_chunks()) — never lets the model introduce a figure that
-isn't already backed by a stored observation or a retrieved document chunk.
+search_similar_chunks(), compute_synergy_pv(), compute_accretion_dilution())
+— never lets the model introduce a figure that isn't already backed by a
+stored observation, a retrieved document chunk, or a caller-supplied,
+explicitly-ESTIMATED assumption. Synergy and Structuring compute nothing
+unless the caller supplies assumptions (SynergyAssumptions /
+StructuringAssumptions on DealContext) — no default run-rate, ramp,
+discount rate or financing cost is ever assumed on the caller's behalf;
+without them, those nodes record "not_implemented" rather than guessing.
 """
 
 from __future__ import annotations
@@ -23,11 +29,13 @@ from langgraph.graph import END, StateGraph
 
 from app.repositories.seed_store import get_store
 from app.services.agents.llm import LLMCallFailed, LLMClient, LLMUnavailable, get_llm_client
-from app.services.agents.state import AGENT_NAMES, AgentRunRecord, Citation, DealContext
+from app.services.agents.state import AGENT_NAMES, AgentRunRecord, Citation, DealContext, StructuringResult, SynergyResult, SynergyYearResult
 from app.services.deals import DealNotFound, build_deal_view
 from app.services.documents.retrieval import RetrievedChunk, search_similar_chunks
 from app.services.documents.storage import DocumentsUnavailable
 from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnavailable
+from app.services.finance.accretion_dilution import compute_accretion_dilution
+from app.services.finance.synergies import compute_synergy_pv
 
 RESEARCH_SYSTEM_PROMPT = (
     "You are the Research agent in an M&A deal-intelligence platform. You write a short, "
@@ -42,6 +50,50 @@ QA_SYSTEM_PROMPT = (
     "document excerpts given below, each labeled with its page number. Cite the page number(s) "
     "you used inline, like (p. 3). If the excerpts don't contain the answer, say so plainly — "
     "never guess or use outside knowledge."
+)
+
+SYNERGY_SYSTEM_PROMPT = (
+    "You are the Synergy agent. You are given the output of a deterministic present-value "
+    "calculation over supplied assumptions. Write a 2-4 sentence plain-language summary of "
+    "what it shows. State every number exactly as given — never recompute, round differently, "
+    "or add a figure not given to you. Make clear these rest on the stated assumptions, not "
+    "verified facts."
+)
+
+RISK_SYSTEM_PROMPT = (
+    "You are the Risk agent in an M&A deal-intelligence platform. Using ONLY the deal facts, "
+    "data limitations, and any other agents' notes given below, identify the 3-5 most material "
+    "risks to this deal (e.g. unverified or incomplete data, integration, concentration, "
+    "regulatory). Never invent a risk around a specific number you were not given — if you "
+    "flag a financial risk, name it in general terms unless a figure was actually supplied. "
+    "Keep it to a short bulleted list in plain prose (no markdown bullets, just short sentences)."
+)
+
+STRUCTURING_SYSTEM_PROMPT = (
+    "You are the Structuring agent. You are given the output of a deterministic EPS "
+    "accretion/dilution calculation over supplied assumptions. Write a 2-4 sentence "
+    "plain-language summary of what it shows (accretive or dilutive, and by how much). "
+    "State every number exactly as given — never recompute or round differently. Make clear "
+    "this rests on the stated assumptions, not verified facts."
+)
+
+DEVILS_ADVOCATE_SYSTEM_PROMPT = (
+    "You are the Devil's Advocate agent in an M&A deal-intelligence platform. You are given "
+    "the same evidence and notes the other agents produced. Your job is to critique it: find "
+    "the weakest assumption, the most optimistic claim, and whatever the other agents may have "
+    "understated or missed, especially around data that is estimated, unverified, or simply "
+    "missing. Do not soften your critique to be agreeable. If the evidence given to you is thin "
+    "(e.g. only a research brief, with no synergy or structuring numbers), say plainly that "
+    "there isn't enough here yet to stress-test and name what's missing. Keep it to 3-5 sentences."
+)
+
+INVESTMENT_COMMITTEE_SYSTEM_PROMPT = (
+    "You are the Investment Committee agent, synthesizing the other agents' work into a "
+    "recommendation. Using ONLY the notes given below (including the Devil's Advocate's "
+    "critique), state a recommendation (proceed / proceed with conditions / do not proceed) "
+    "and a brief rationale. Explicitly name which agents' output you had and which you did not "
+    "— never imply a fuller analysis happened than what you were actually given. Keep it to "
+    "4-6 sentences."
 )
 
 
@@ -123,9 +175,220 @@ def company_intelligence_node(state: DealContext, llm: LLMClient | None = None) 
         return {"agent_trace": state.agent_trace + [_record("company_intelligence", "error", started, str(e))]}
 
 
+def synergy_node(state: DealContext, llm: LLMClient | None = None) -> dict:
+    started = _now()
+    if state.synergy_assumptions is None:
+        return {"agent_trace": state.agent_trace + [_record("synergy", "not_implemented", started, "No synergy_assumptions supplied on this run.")]}
+
+    try:
+        a = state.synergy_assumptions
+        pv = compute_synergy_pv(
+            cost_synergies_annual=a.cost_synergies_annual,
+            revenue_synergies_annual=a.revenue_synergies_annual,
+            revenue_synergy_margin=a.revenue_synergy_margin,
+            ramp_schedule=a.ramp_schedule,
+            tax_rate=a.tax_rate,
+            discount_rate=a.discount_rate,
+        )
+        result = SynergyResult(
+            years=[
+                SynergyYearResult(year=y.year, ramp_fraction=y.ramp_fraction, pretax_synergies=y.pretax_synergies, after_tax_synergies=y.after_tax_synergies, present_value=y.present_value)
+                for y in pv.years
+            ],
+            total_after_tax_undiscounted=pv.total_after_tax_undiscounted,
+            present_value=pv.present_value,
+        )
+        llm = llm or get_llm_client()
+        facts = (
+            f"Assumptions: cost synergies {a.cost_synergies_annual}/yr, revenue synergies {a.revenue_synergies_annual}/yr "
+            f"at {a.revenue_synergy_margin:.0%} margin, ramp {a.ramp_schedule}, tax {a.tax_rate:.0%}, discount rate {a.discount_rate:.0%}.\n"
+            f"Result: total after-tax undiscounted = {pv.total_after_tax_undiscounted:.2f}, present value = {pv.present_value:.2f}."
+        )
+        notes = llm.complete(SYNERGY_SYSTEM_PROMPT, facts)
+        return {
+            "synergy_result": result,
+            "synergy_notes": notes,
+            "synergy_provenance": "ESTIMATED",
+            "agent_trace": state.agent_trace + [_record("synergy", "ok", started)],
+        }
+    except ValueError as e:
+        return {"agent_trace": state.agent_trace + [_record("synergy", "error", started, str(e))]}
+    except (LLMUnavailable, LLMCallFailed) as e:
+        # The deterministic number is still real even if the narrative failed —
+        # keep it, but mark the trace as an error so the caller knows the
+        # narrative step didn't complete.
+        return {
+            "synergy_result": SynergyResult(
+                years=[
+                    SynergyYearResult(year=y.year, ramp_fraction=y.ramp_fraction, pretax_synergies=y.pretax_synergies, after_tax_synergies=y.after_tax_synergies, present_value=y.present_value)
+                    for y in pv.years
+                ],
+                total_after_tax_undiscounted=pv.total_after_tax_undiscounted,
+                present_value=pv.present_value,
+            ) if "pv" in locals() else None,
+            "synergy_provenance": "ESTIMATED" if "pv" in locals() else None,
+            "agent_trace": state.agent_trace + [_record("synergy", "error", started, str(e))],
+        }
+
+
+def risk_node(state: DealContext, llm: LLMClient | None = None) -> dict:
+    started = _now()
+    try:
+        llm = llm or get_llm_client()
+        store = get_store()
+        view = build_deal_view(store, state.deal_id, as_of=state.as_of)
+        parts = [
+            f"Deal: {view.deal.name}",
+            f"Announced: {view.deal.announced_on}",
+            f"As of: {state.as_of}",
+            "Known data limitations:\n" + "\n".join(f"- {l}" for l in view.limitations),
+        ]
+        if state.research_brief:
+            parts.append(f"Research agent's brief: {state.research_brief}")
+        if state.synergy_notes:
+            parts.append(f"Synergy agent's notes: {state.synergy_notes}")
+        if state.structuring_notes:
+            parts.append(f"Structuring agent's notes: {state.structuring_notes}")
+        facts = "\n\n".join(parts)
+        notes = llm.complete(RISK_SYSTEM_PROMPT, facts)
+        return {
+            "risk_notes": notes,
+            "risk_provenance": "AI_GENERATED",
+            "agent_trace": state.agent_trace + [_record("risk", "ok", started)],
+        }
+    except DealNotFound as e:
+        return {"agent_trace": state.agent_trace + [_record("risk", "error", started, str(e))]}
+    except (LLMUnavailable, LLMCallFailed) as e:
+        return {"agent_trace": state.agent_trace + [_record("risk", "error", started, str(e))]}
+
+
+def structuring_node(state: DealContext, llm: LLMClient | None = None) -> dict:
+    started = _now()
+    if state.structuring_assumptions is None:
+        return {"agent_trace": state.agent_trace + [_record("structuring", "not_implemented", started, "No structuring_assumptions supplied on this run.")]}
+
+    try:
+        a = state.structuring_assumptions
+        ad = compute_accretion_dilution(
+            acquirer_net_income=a.acquirer_net_income,
+            acquirer_shares_outstanding=a.acquirer_shares_outstanding,
+            target_net_income=a.target_net_income,
+            cash_consideration=a.cash_consideration,
+            new_shares_issued=a.new_shares_issued,
+            financing_rate=a.financing_rate,
+            tax_rate=a.tax_rate,
+            pretax_synergies_annual=a.pretax_synergies_annual,
+        )
+        result = StructuringResult(
+            standalone_eps=ad.standalone_eps,
+            pro_forma_eps=ad.pro_forma_eps,
+            accretion_dilution_pct=ad.accretion_dilution_pct,
+            pro_forma_net_income=ad.pro_forma_net_income,
+            pro_forma_shares_outstanding=ad.pro_forma_shares_outstanding,
+        )
+        # Inherits ESTIMATED if the caller fed in a (necessarily estimated)
+        # synergy figure; otherwise every input is a plain stated figure, so
+        # the arithmetic itself is CALCULATED.
+        provenance = "ESTIMATED" if a.pretax_synergies_annual else "CALCULATED"
+        llm = llm or get_llm_client()
+        facts = (
+            f"Standalone EPS {ad.standalone_eps:.4f}, pro forma EPS {ad.pro_forma_eps:.4f}, "
+            f"{'accretive' if ad.accretion_dilution_pct >= 0 else 'dilutive'} by {abs(ad.accretion_dilution_pct):.2%}. "
+            f"Pro forma net income {ad.pro_forma_net_income:.2f} over {ad.pro_forma_shares_outstanding:.0f} shares."
+        )
+        notes = llm.complete(STRUCTURING_SYSTEM_PROMPT, facts)
+        return {
+            "structuring_result": result,
+            "structuring_notes": notes,
+            "structuring_provenance": provenance,
+            "agent_trace": state.agent_trace + [_record("structuring", "ok", started)],
+        }
+    except ValueError as e:
+        return {"agent_trace": state.agent_trace + [_record("structuring", "error", started, str(e))]}
+    except (LLMUnavailable, LLMCallFailed) as e:
+        return {
+            "structuring_result": StructuringResult(
+                standalone_eps=ad.standalone_eps,
+                pro_forma_eps=ad.pro_forma_eps,
+                accretion_dilution_pct=ad.accretion_dilution_pct,
+                pro_forma_net_income=ad.pro_forma_net_income,
+                pro_forma_shares_outstanding=ad.pro_forma_shares_outstanding,
+            ) if "ad" in locals() else None,
+            "structuring_provenance": ("ESTIMATED" if a.pretax_synergies_annual else "CALCULATED") if "ad" in locals() else None,
+            "agent_trace": state.agent_trace + [_record("structuring", "error", started, str(e))],
+        }
+
+
+def devils_advocate_node(state: DealContext, llm: LLMClient | None = None) -> dict:
+    started = _now()
+    parts = []
+    if state.research_brief:
+        parts.append(f"Research brief: {state.research_brief}")
+    if state.synergy_notes:
+        parts.append(f"Synergy notes: {state.synergy_notes}")
+    if state.risk_notes:
+        parts.append(f"Risk notes: {state.risk_notes}")
+    if state.structuring_notes:
+        parts.append(f"Structuring notes: {state.structuring_notes}")
+    if not parts:
+        return {"agent_trace": state.agent_trace + [_record("devils_advocate", "not_implemented", started, "No upstream agent output to critique yet.")]}
+
+    try:
+        llm = llm or get_llm_client()
+        notes = llm.complete(DEVILS_ADVOCATE_SYSTEM_PROMPT, "\n\n".join(parts))
+        return {
+            "devils_advocate_notes": notes,
+            "devils_advocate_provenance": "AI_GENERATED",
+            "agent_trace": state.agent_trace + [_record("devils_advocate", "ok", started)],
+        }
+    except (LLMUnavailable, LLMCallFailed) as e:
+        return {"agent_trace": state.agent_trace + [_record("devils_advocate", "error", started, str(e))]}
+
+
+def investment_committee_node(state: DealContext, llm: LLMClient | None = None) -> dict:
+    started = _now()
+    available = []
+    missing = []
+    for label, value in [
+        ("Research", state.research_brief),
+        ("Synergy", state.synergy_notes),
+        ("Risk", state.risk_notes),
+        ("Structuring", state.structuring_notes),
+        ("Devil's Advocate", state.devils_advocate_notes),
+    ]:
+        (available if value else missing).append(label)
+
+    if not available:
+        return {"agent_trace": state.agent_trace + [_record("investment_committee", "not_implemented", started, "No agent output available to synthesize.")]}
+
+    try:
+        llm = llm or get_llm_client()
+        parts = [f"Available agent output: {', '.join(available)}.", f"Missing (not run this time): {', '.join(missing) if missing else 'none'}."]
+        if state.research_brief:
+            parts.append(f"Research: {state.research_brief}")
+        if state.synergy_notes:
+            parts.append(f"Synergy: {state.synergy_notes}")
+        if state.risk_notes:
+            parts.append(f"Risk: {state.risk_notes}")
+        if state.structuring_notes:
+            parts.append(f"Structuring: {state.structuring_notes}")
+        if state.devils_advocate_notes:
+            parts.append(f"Devil's Advocate critique: {state.devils_advocate_notes}")
+        recommendation = llm.complete(INVESTMENT_COMMITTEE_SYSTEM_PROMPT, "\n\n".join(parts))
+        return {
+            "investment_committee_recommendation": recommendation,
+            "investment_committee_provenance": "AI_GENERATED",
+            "agent_trace": state.agent_trace + [_record("investment_committee", "ok", started)],
+        }
+    except (LLMUnavailable, LLMCallFailed) as e:
+        return {"agent_trace": state.agent_trace + [_record("investment_committee", "error", started, str(e))]}
+
+
 def build_deal_graph():
     """Compile the 10-node skeleton graph. Real nodes: research,
-    company_intelligence. Everything else is a stub — see module docstring."""
+    company_intelligence, synergy, risk, structuring, devils_advocate,
+    investment_committee. financial_analyst and valuation remain stubs —
+    see module docstring."""
     graph = StateGraph(DealContext)
 
     graph.add_node("origination", _stub_node("origination"))
@@ -133,11 +396,11 @@ def build_deal_graph():
     graph.add_node("company_intelligence", company_intelligence_node)
     graph.add_node("financial_analyst", _stub_node("financial_analyst"))
     graph.add_node("valuation", _stub_node("valuation"))
-    graph.add_node("synergy", _stub_node("synergy"))
-    graph.add_node("risk", _stub_node("risk"))
-    graph.add_node("structuring", _stub_node("structuring"))
-    graph.add_node("devils_advocate", _stub_node("devils_advocate"))
-    graph.add_node("investment_committee", _stub_node("investment_committee"))
+    graph.add_node("synergy", synergy_node)
+    graph.add_node("risk", risk_node)
+    graph.add_node("structuring", structuring_node)
+    graph.add_node("devils_advocate", devils_advocate_node)
+    graph.add_node("investment_committee", investment_committee_node)
 
     graph.set_entry_point("origination")
     for i in range(len(AGENT_NAMES) - 1):

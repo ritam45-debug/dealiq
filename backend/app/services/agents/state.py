@@ -54,6 +54,58 @@ class Citation(BaseModel):
     similarity: float
 
 
+class SynergyAssumptions(BaseModel):
+    """Inputs to the Synergy agent's PV calculation (app/services/finance/synergies.py).
+    Every field is a named assumption the caller must supply — the agent
+    never invents a run-rate, ramp or discount rate itself, which is why the
+    result is tagged ESTIMATED rather than CALCULATED (CALCULATED is reserved
+    for a result built entirely from stored, sourced observations)."""
+
+    cost_synergies_annual: float
+    revenue_synergies_annual: float
+    revenue_synergy_margin: float  # decimal, 0-1
+    ramp_schedule: list[float]  # fraction of run-rate realised in each year
+    tax_rate: float  # decimal
+    discount_rate: float  # decimal
+
+
+class SynergyYearResult(BaseModel):
+    year: int
+    ramp_fraction: float
+    pretax_synergies: float
+    after_tax_synergies: float
+    present_value: float
+
+
+class SynergyResult(BaseModel):
+    years: list[SynergyYearResult]
+    total_after_tax_undiscounted: float
+    present_value: float
+
+
+class StructuringAssumptions(BaseModel):
+    """Inputs to the Structuring agent's EPS accretion/dilution calculation
+    (app/services/finance/accretion_dilution.py). Same discipline as
+    SynergyAssumptions: every figure must be supplied, nothing is assumed."""
+
+    acquirer_net_income: float
+    acquirer_shares_outstanding: float
+    target_net_income: float
+    cash_consideration: float
+    new_shares_issued: float = 0.0
+    financing_rate: float = 0.0  # decimal
+    tax_rate: float  # decimal
+    pretax_synergies_annual: float = 0.0
+
+
+class StructuringResult(BaseModel):
+    standalone_eps: float
+    pro_forma_eps: float
+    accretion_dilution_pct: float
+    pro_forma_net_income: float
+    pro_forma_shares_outstanding: float
+
+
 class DealContext(BaseModel):
     """The graph's shared state. Every field an agent hasn't run yet is left
     at its default (None / empty list) rather than populated with a guess —
@@ -73,14 +125,40 @@ class DealContext(BaseModel):
     qa_citations: list[Citation] = Field(default_factory=list)
     qa_provenance: str | None = None
 
-    # Remaining pipeline agents — not implemented in this skeleton (see graph.py);
-    # left as None/empty rather than populated with placeholder text.
+    # Financial Analyst / Valuation agents — not implemented in this skeleton
+    # (the deterministic engines they'd narrate over already run directly in
+    # the Financial Analysis and Valuation Centre modules — see docs/ARCHITECTURE.md
+    # §4b); left as None rather than populated with placeholder text.
     financial_analyst_notes: str | None = None
     valuation_notes: str | None = None
+
+    # Synergy agent — only computes a number if synergy_assumptions is given
+    # on input; otherwise records "not_implemented" rather than guessing one.
+    synergy_assumptions: SynergyAssumptions | None = None
+    synergy_result: SynergyResult | None = None
     synergy_notes: str | None = None
+    synergy_provenance: str | None = None  # "ESTIMATED" once synergy_result is set
+
+    # Risk agent — narrative only, grounded in deal-view facts/limitations.
     risk_notes: str | None = None
+    risk_provenance: str | None = None  # "AI_GENERATED" once risk_notes is set
+
+    # Structuring agent — only computes a number if structuring_assumptions
+    # is given on input; otherwise records "not_implemented".
+    structuring_assumptions: StructuringAssumptions | None = None
+    structuring_result: StructuringResult | None = None
     structuring_notes: str | None = None
+    structuring_provenance: str | None = None  # "CALCULATED" or "ESTIMATED" (if synergies fed in)
+
+    # Devil's Advocate — critiques whatever of the above actually ran; never
+    # sees investment_committee_recommendation (it doesn't exist yet at this
+    # point in the graph — see graph.py's node ordering).
     devils_advocate_notes: str | None = None
+    devils_advocate_provenance: str | None = None  # "AI_GENERATED"
+
+    # Investment Committee — synthesizes everything above into a
+    # recommendation; always says plainly which agents' output it had.
     investment_committee_recommendation: str | None = None
+    investment_committee_provenance: str | None = None  # "AI_GENERATED"
 
     agent_trace: list[AgentRunRecord] = Field(default_factory=list)

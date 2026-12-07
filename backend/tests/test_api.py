@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -176,3 +177,60 @@ def test_intelligence_ask_upstream_failure_returns_502(monkeypatch):
 
     r = client.post("/api/v1/intelligence/ask", json={"question": "anything"})
     assert r.status_code == 502
+
+
+def test_agents_run_with_synergy_and_structuring_assumptions(monkeypatch):
+    """Confirms the new Phase 5/6 assumption fields flow through the API
+    into real deterministic calculations, end to end over HTTP."""
+    from app.services.agents import graph as agent_graph
+
+    class _FakeLLM:
+        def complete(self, system_prompt, user_prompt):
+            return "narrative"
+
+    monkeypatch.setattr(agent_graph, "get_llm_client", lambda: _FakeLLM())
+
+    body = {
+        "deal_id": "tcpl-capital-foods-2024",
+        "synergy_assumptions": {
+            "cost_synergies_annual": 100,
+            "revenue_synergies_annual": 50,
+            "revenue_synergy_margin": 0.4,
+            "ramp_schedule": [0.5, 1.0],
+            "tax_rate": 0.25,
+            "discount_rate": 0.10,
+        },
+        "structuring_assumptions": {
+            "acquirer_net_income": 1000,
+            "acquirer_shares_outstanding": 500,
+            "target_net_income": 100,
+            "cash_consideration": 800,
+            "financing_rate": 0.08,
+            "tax_rate": 0.25,
+            "pretax_synergies_annual": 40,
+        },
+    }
+    r = client.post("/api/v1/agents/run", json=body)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["synergy_provenance"] == "ESTIMATED"
+    assert data["synergy_result"]["present_value"] == pytest.approx(40.909091 + 74.380165, rel=1e-5)
+    assert data["structuring_provenance"] == "ESTIMATED"
+    assert data["structuring_result"]["accretion_dilution_pct"] == pytest.approx(0.082)
+    statuses = {t["agent"]: t["status"] for t in data["agent_trace"]}
+    assert statuses["synergy"] == "ok"
+    assert statuses["structuring"] == "ok"
+    assert statuses["risk"] == "ok"
+    assert statuses["devils_advocate"] == "ok"
+    assert statuses["investment_committee"] == "ok"
+    assert data["risk_notes"] == "narrative"
+    assert data["devils_advocate_notes"] == "narrative"
+    assert data["investment_committee_recommendation"] == "narrative"
+
+
+def test_agents_run_bad_synergy_assumptions_is_422():
+    r = client.post(
+        "/api/v1/agents/run",
+        json={"deal_id": "tcpl-capital-foods-2024", "synergy_assumptions": {"cost_synergies_annual": "not a number"}},
+    )
+    assert r.status_code == 422

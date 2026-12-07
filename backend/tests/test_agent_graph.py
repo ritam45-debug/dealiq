@@ -12,9 +12,18 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.services.agents.graph import build_deal_graph, company_intelligence_node, research_node
+from app.services.agents.graph import (
+    build_deal_graph,
+    company_intelligence_node,
+    devils_advocate_node,
+    investment_committee_node,
+    research_node,
+    risk_node,
+    structuring_node,
+    synergy_node,
+)
 from app.services.agents.llm import LLMCallFailed, LLMUnavailable
-from app.services.agents.state import AGENT_NAMES, Citation, DealContext
+from app.services.agents.state import AGENT_NAMES, Citation, DealContext, StructuringAssumptions, SynergyAssumptions
 from app.services.deals import DealNotFound
 from app.services.documents.retrieval import RetrievedChunk
 from app.services.documents.storage import DocumentsUnavailable
@@ -159,15 +168,32 @@ def test_build_deal_graph_runs_end_to_end_with_mocked_llm(monkeypatch):
     assert result["research_provenance"] == "AI_GENERATED"
     assert "No relevant document excerpts" in result["qa_answer"]
 
-    # All 10 agents left a trace entry, in order, and the 8 unimplemented ones
-    # left their DealContext fields untouched (no fabricated narrative).
+    # All 10 agents left a trace entry, in order.
     trace_agents = [r.agent for r in result["agent_trace"]]
     assert trace_agents == AGENT_NAMES
+
+    # financial_analyst/valuation remain honest stubs — no fabricated narrative.
     assert result.get("financial_analyst_notes") is None
     assert result.get("valuation_notes") is None
-    assert result.get("investment_committee_recommendation") is None
-    stub_statuses = {r.agent: r.status for r in result["agent_trace"] if r.agent not in ("research", "company_intelligence")}
-    assert all(status == "not_implemented" for status in stub_statuses.values())
+    statuses = {r.agent: r.status for r in result["agent_trace"]}
+    assert statuses["financial_analyst"] == "not_implemented"
+    assert statuses["valuation"] == "not_implemented"
+
+    # synergy/structuring need assumptions this run didn't supply — honest "not_implemented".
+    assert statuses["synergy"] == "not_implemented"
+    assert statuses["structuring"] == "not_implemented"
+    assert result.get("synergy_result") is None
+    assert result.get("structuring_result") is None
+
+    # risk, devils_advocate and investment_committee all have something to run
+    # on (research_brief at minimum) and use the same mocked LLM.
+    assert statuses["risk"] == "ok"
+    assert result["risk_notes"] == "mocked output"
+    assert result["risk_provenance"] == "AI_GENERATED"
+    assert statuses["devils_advocate"] == "ok"
+    assert result["devils_advocate_notes"] == "mocked output"
+    assert statuses["investment_committee"] == "ok"
+    assert result["investment_committee_recommendation"] == "mocked output"
 
 
 def test_build_deal_graph_handles_research_failure_without_crashing_rest(monkeypatch):
@@ -183,3 +209,182 @@ def test_build_deal_graph_handles_research_failure_without_crashing_rest(monkeyp
     assert result.get("research_brief") is None
     # The rest of the graph still ran to completion rather than aborting.
     assert len(result["agent_trace"]) == len(AGENT_NAMES)
+
+
+# --------------------------------------------------------------------------
+# synergy_node
+# --------------------------------------------------------------------------
+
+
+def test_synergy_node_without_assumptions_is_not_implemented():
+    state = _base_state()
+    result = synergy_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "not_implemented"
+    assert "synergy_assumptions" in result["agent_trace"][0].detail
+
+
+def test_synergy_node_computes_real_pv_with_mocked_narrative():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Synergies are worth a meaningful present value under these assumptions."
+    assumptions = SynergyAssumptions(
+        cost_synergies_annual=100, revenue_synergies_annual=50, revenue_synergy_margin=0.4,
+        ramp_schedule=[0.5, 1.0], tax_rate=0.25, discount_rate=0.10,
+    )
+    state = _base_state(synergy_assumptions=assumptions)
+    result = synergy_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["synergy_provenance"] == "ESTIMATED"
+    assert result["synergy_result"].present_value == pytest.approx(40.909091 + 74.380165, rel=1e-5)
+    assert result["synergy_notes"] == mock_llm.complete.return_value
+    # The prompt given to the LLM must contain the real computed number, not a guess.
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "115.29" in prompt or f"{result['synergy_result'].present_value:.2f}" in prompt
+
+
+def test_synergy_node_rejects_bad_assumptions_as_error_not_crash():
+    assumptions = SynergyAssumptions(
+        cost_synergies_annual=-1, revenue_synergies_annual=0, revenue_synergy_margin=0,
+        ramp_schedule=[1.0], tax_rate=0.1, discount_rate=0.1,
+    )
+    state = _base_state(synergy_assumptions=assumptions)
+    result = synergy_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "error"
+    assert result.get("synergy_result") is None
+
+
+def test_synergy_node_keeps_real_number_even_if_narrative_llm_fails():
+    mock_llm = MagicMock()
+    mock_llm.complete.side_effect = LLMCallFailed("blocked")
+    assumptions = SynergyAssumptions(
+        cost_synergies_annual=10, revenue_synergies_annual=0, revenue_synergy_margin=0,
+        ramp_schedule=[1.0], tax_rate=0.0, discount_rate=0.05,
+    )
+    state = _base_state(synergy_assumptions=assumptions)
+    result = synergy_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "error"
+    assert result["synergy_result"].present_value == pytest.approx(10 / 1.05)
+    assert result["synergy_provenance"] == "ESTIMATED"
+
+
+# --------------------------------------------------------------------------
+# risk_node
+# --------------------------------------------------------------------------
+
+
+def test_risk_node_success_grounds_prompt_in_real_deal_facts():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Key risks: unverified balance sheet data, integration risk."
+    state = _base_state(research_brief="A short research brief.")
+    result = risk_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["risk_notes"] == mock_llm.complete.return_value
+    assert result["risk_provenance"] == "AI_GENERATED"
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "Capital Foods" in prompt or "Tata Consumer" in prompt
+    assert "A short research brief." in prompt
+
+
+def test_risk_node_unknown_deal_records_error():
+    state = _base_state(deal_id="does-not-exist")
+    result = risk_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "error"
+    assert result.get("risk_notes") is None
+
+
+# --------------------------------------------------------------------------
+# structuring_node
+# --------------------------------------------------------------------------
+
+
+def test_structuring_node_without_assumptions_is_not_implemented():
+    state = _base_state()
+    result = structuring_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "not_implemented"
+
+
+def test_structuring_node_computes_real_accretion_dilution():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "This deal is modestly accretive to EPS."
+    assumptions = StructuringAssumptions(
+        acquirer_net_income=1000, acquirer_shares_outstanding=500, target_net_income=100,
+        cash_consideration=800, new_shares_issued=0, financing_rate=0.08, tax_rate=0.25,
+        pretax_synergies_annual=40,
+    )
+    state = _base_state(structuring_assumptions=assumptions)
+    result = structuring_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["structuring_result"].pro_forma_eps == pytest.approx(2.164)
+    assert result["structuring_result"].accretion_dilution_pct == pytest.approx(0.082)
+    # Fed a synergy figure in, so the result inherits ESTIMATED, not CALCULATED.
+    assert result["structuring_provenance"] == "ESTIMATED"
+
+
+def test_structuring_node_without_synergies_is_calculated_not_estimated():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Dilutive deal."
+    assumptions = StructuringAssumptions(
+        acquirer_net_income=1000, acquirer_shares_outstanding=500, target_net_income=50,
+        cash_consideration=0, new_shares_issued=200, financing_rate=0.0, tax_rate=0.25,
+    )
+    state = _base_state(structuring_assumptions=assumptions)
+    result = structuring_node(state, llm=mock_llm)
+    assert result["structuring_provenance"] == "CALCULATED"
+    assert result["structuring_result"].accretion_dilution_pct < 0
+
+
+def test_structuring_node_rejects_bad_assumptions_as_error_not_crash():
+    assumptions = StructuringAssumptions(
+        acquirer_net_income=0, acquirer_shares_outstanding=500, target_net_income=0,
+        cash_consideration=0, new_shares_issued=0, financing_rate=0, tax_rate=0.1,
+    )
+    state = _base_state(structuring_assumptions=assumptions)
+    result = structuring_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "error"
+    assert result.get("structuring_result") is None
+
+
+# --------------------------------------------------------------------------
+# devils_advocate_node
+# --------------------------------------------------------------------------
+
+
+def test_devils_advocate_node_with_nothing_to_critique_is_not_implemented():
+    state = _base_state()
+    result = devils_advocate_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "not_implemented"
+
+
+def test_devils_advocate_node_critiques_upstream_notes():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "The synergy assumptions look optimistic given no track record."
+    state = _base_state(research_brief="Brief.", synergy_notes="Synergies look great.")
+    result = devils_advocate_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["devils_advocate_notes"] == mock_llm.complete.return_value
+    assert result["devils_advocate_provenance"] == "AI_GENERATED"
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "Synergies look great." in prompt
+
+
+# --------------------------------------------------------------------------
+# investment_committee_node
+# --------------------------------------------------------------------------
+
+
+def test_investment_committee_node_with_nothing_available_is_not_implemented():
+    state = _base_state()
+    result = investment_committee_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "not_implemented"
+
+
+def test_investment_committee_node_synthesizes_and_names_whats_missing():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Recommendation: proceed with conditions."
+    state = _base_state(research_brief="Brief.", devils_advocate_notes="Be careful about X.")
+    result = investment_committee_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["investment_committee_recommendation"] == mock_llm.complete.return_value
+    assert result["investment_committee_provenance"] == "AI_GENERATED"
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "Missing" in prompt
+    assert "Synergy" in prompt  # named as missing since synergy_notes wasn't set

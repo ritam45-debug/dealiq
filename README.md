@@ -27,8 +27,9 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | 10-agent LangGraph skeleton (`POST /api/v1/agents/run`): Research drafts a deal brief, Company Intelligence does RAG Q&A with page citations; the other 8 agents are honest stubs | — |
 | Company Intelligence frontend workspace (`/intelligence` — upload, index, ask-a-question with citations, `POST /api/v1/intelligence/ask`) | — |
 | Segment & governance analysis | Phase 4 (ongoing) |
-| Synergies, risk, structuring, EPS accretion/dilution, Devil's Advocate | Phase 5 |
-| Investment Committee memo | Phase 6 |
+| Synergy PV engine + agent, EPS accretion/dilution engine + agent, Risk agent (`POST /api/v1/agents/run` with `synergy_assumptions`/`structuring_assumptions`) — deterministic engines unit-tested against hand-calculated references; only compute a number when the caller supplies assumptions | — |
+| Devil's Advocate + Investment Committee agents (critique and synthesize whatever other agents actually ran, naming what's missing rather than inventing it) | — |
+| Synergy / Risk / Structuring / Investment Committee frontend workspaces (editable assumptions, risk scoring UI, IC memo page) | Phase 5/6 (ongoing) |
 
 ---
 
@@ -112,7 +113,7 @@ The health endpoint then reports `database: connected`, and `data_store.backend`
 ## Tests and checks
 
 ```bash
-cd backend && pytest -q                          # 171 tests (188 with DATABASE_URL set — see below)
+cd backend && pytest -q                          # 205 tests (222 with DATABASE_URL set — see below)
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 

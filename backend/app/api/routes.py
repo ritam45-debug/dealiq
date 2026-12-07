@@ -17,7 +17,7 @@ from app.services.documents.retrieval import search_similar_chunks
 from app.services.documents.storage import DocumentsUnavailable, InvalidUpload, get_document_chunks, ingest_pdf, list_documents
 from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnavailable
 from app.services.agents.graph import build_deal_graph, company_intelligence_node
-from app.services.agents.state import DealContext
+from app.services.agents.state import DealContext, StructuringAssumptions, SynergyAssumptions
 from app.services.modules import MODULES, ModuleInfo
 from app.services.screening import SCREENING_FILE_STEM, run_screen
 
@@ -221,19 +221,32 @@ class AgentRunRequest(BaseModel):
     deal_id: str
     as_of: date | None = None
     qa_question: str | None = None
+    synergy_assumptions: SynergyAssumptions | None = None
+    structuring_assumptions: StructuringAssumptions | None = None
 
 
 @router.post("/agents/run")
 def run_agents(req: AgentRunRequest) -> dict:
-    """Invokes the 10-agent LangGraph skeleton for a deal. Research and
-    Company Intelligence Q&A run for real (Gemini + the deterministic deal
-    view / pgvector retrieval); the remaining agents are honest stubs that
-    log a 'not_implemented' trace entry rather than inventing narrative.
-    A node failure (LLM unavailable, deal not found, etc.) is recorded in
-    agent_trace as an 'error' and does not stop the rest of the graph, so
-    this endpoint returns 200 with the trace showing exactly what ran."""
+    """Invokes the 10-agent LangGraph skeleton for a deal. Research, Company
+    Intelligence Q&A, Risk, Devil's Advocate and Investment Committee run
+    for real (Gemini + the deterministic deal view / pgvector retrieval).
+    Synergy and Structuring also run for real, but only compute a number
+    when the caller supplies synergy_assumptions / structuring_assumptions —
+    without them they record 'not_implemented' rather than guessing a
+    run-rate, ramp or financing structure on the caller's behalf.
+    financial_analyst and valuation remain honest stubs (see
+    docs/ARCHITECTURE.md §5). A node failure (LLM unavailable, deal not
+    found, a bad assumption) is recorded in agent_trace as an 'error' and
+    does not stop the rest of the graph, so this endpoint returns 200 with
+    the trace showing exactly what ran."""
     as_of = req.as_of or date.today()
-    state = DealContext(deal_id=req.deal_id, as_of=as_of, qa_question=req.qa_question)
+    state = DealContext(
+        deal_id=req.deal_id,
+        as_of=as_of,
+        qa_question=req.qa_question,
+        synergy_assumptions=req.synergy_assumptions,
+        structuring_assumptions=req.structuring_assumptions,
+    )
     graph = build_deal_graph()
     result = graph.invoke(state)
     return {
@@ -244,6 +257,18 @@ def run_agents(req: AgentRunRequest) -> dict:
         "qa_answer": result.get("qa_answer"),
         "qa_provenance": result.get("qa_provenance"),
         "qa_citations": [c.model_dump() for c in result.get("qa_citations") or []],
+        "synergy_result": (result["synergy_result"].model_dump() if result.get("synergy_result") else None),
+        "synergy_notes": result.get("synergy_notes"),
+        "synergy_provenance": result.get("synergy_provenance"),
+        "risk_notes": result.get("risk_notes"),
+        "risk_provenance": result.get("risk_provenance"),
+        "structuring_result": (result["structuring_result"].model_dump() if result.get("structuring_result") else None),
+        "structuring_notes": result.get("structuring_notes"),
+        "structuring_provenance": result.get("structuring_provenance"),
+        "devils_advocate_notes": result.get("devils_advocate_notes"),
+        "devils_advocate_provenance": result.get("devils_advocate_provenance"),
+        "investment_committee_recommendation": result.get("investment_committee_recommendation"),
+        "investment_committee_provenance": result.get("investment_committee_provenance"),
         "agent_trace": [
             {
                 "agent": t.agent,
