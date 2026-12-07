@@ -17,7 +17,7 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | Financial Analysis (`/analysis`) and Valuation Centre (`/valuation`) real workspaces — show exactly which ratios/methods run on real sourced data vs which are built but blocked on unloaded inputs | — |
 | Source registry, dark/light theme, custom accent, crore/million number format | — |
 | Postgres/Supabase schema with pgvector, provenance guards and an immutable assumption audit trail | — |
-| Deal Origination: rule-based mandate parsing, screened against 3 sourced FMCG companies (see [limits](docs/ARCHITECTURE.md#4a-two-repositories-one-interface-and-what-ingestion-means-right-now)) | — |
+| Deal Origination: rule-based mandate parsing, screened against 3 sourced FMCG companies, every candidate ranked by a deterministic weighted strategic-fit score (sector overlap, geography, revenue/margin proximity-to-band) rather than a bare keyword pass/fail (see [limits](docs/ARCHITECTURE.md#4a-two-repositories-one-interface-and-what-ingestion-means-right-now)) | — |
 | Postgres-backed repository (same interface as the seed store; used automatically once `DATABASE_URL` is set) | — |
 | NSE/BSE announcement adapters — parsing logic only; live calls unverified in this environment, see link above | — |
 | Wider screening universe via verified NSE/BSE/SEC EDGAR ingestion | Phase 2 (ongoing) |
@@ -30,7 +30,7 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | Synergy PV engine + agent (with per-year integration costs and multi-scenario comparison), EPS accretion/dilution engine + agent, probability × impact risk-scoring engine + agent, pro forma balance sheet / ROIC / payback engine + agent (`POST /api/v1/agents/run` with `synergy_assumptions`/`synergy_scenarios`/`risk_assumptions`/`structuring_assumptions`) — deterministic engines unit-tested against hand-calculated references; only compute a number when the caller supplies assumptions | — |
 | Devil's Advocate + Investment Committee agents (critique and synthesize whatever other agents actually ran, naming what's missing rather than inventing it); every IC recommendation is flagged `requires_human_review` | — |
 | `/synergies`, `/risk`, `/structuring`, `/committee` frontend workspaces (editable assumptions with optional integration costs, editable risk list with expected-loss table, optional pro forma/ROIC/payback section, full-pipeline IC recommendation, all with a per-agent run trace) | — |
-| Origination strategic-fit scoring, Financial Analysis anomaly detection + forecasting, verified TCPL/Capital Foods balance sheet | Phase 5/6+ (ongoing) |
+| Financial Analysis anomaly detection + forecasting, verified TCPL/Capital Foods balance sheet | Phase 5/6+ (ongoing) |
 
 ---
 
@@ -114,7 +114,7 @@ The health endpoint then reports `database: connected`, and `data_store.backend`
 ## Tests and checks
 
 ```bash
-cd backend && pytest -q                          # 251 tests (262 with DATABASE_URL set — see below)
+cd backend && pytest -q                          # 273 tests (284 with DATABASE_URL set — see below)
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 

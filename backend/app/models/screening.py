@@ -31,6 +31,15 @@ class ScreeningCandidate(BaseModel):
     reasons: list[str]
     observations: list[Observation]
     sources: list[Source]
+    # Deterministic weighted strategic-fit score (0-100), computed from the
+    # same real data used for the pass/fail filters above — a continuous
+    # measure of fit rather than a hard yes/no, so an excluded company can
+    # still be ranked by how close it came. See
+    # app/services/finance/strategic_fit.py: compute_weighted_fit_score().
+    # None only if nothing about the mandate could be scored at all (which
+    # cannot currently happen — sector and geography are always scored).
+    fit_score: float | None = None
+    fit_score_breakdown: dict[str, float] | None = None
 
 
 class ScreeningResult(BaseModel):

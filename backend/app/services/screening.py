@@ -16,6 +16,7 @@ import re
 
 from app.models.screening import MandateCriteria, ScreeningCandidate, ScreeningResult
 from app.repositories.base import Store
+from app.services.finance.strategic_fit import compute_weighted_fit_score, proximity_score
 
 SCREENING_FILE_STEM = "screening_universe_fmcg_snacks"
 
@@ -77,13 +78,26 @@ def _obs(store: Store, company_id: str, metric: str):
     return matches[0] if matches else None
 
 
+def _sector_haystack(company) -> str:
+    return " ".join([company.sector or "", company.legal_name, company.short_name, *company.brands]).lower()
+
+
 def _sector_matches(company, keywords: list[str]) -> bool:
     if not keywords:
         return True
-    haystack = " ".join(
-        [company.sector or "", company.legal_name, company.short_name, *company.brands]
-    ).lower()
+    haystack = _sector_haystack(company)
     return any(kw in haystack for kw in keywords)
+
+
+def _sector_fit_fraction(company, keywords: list[str]) -> float:
+    """Fraction of the mandate's sector/brand keywords found in this
+    company's sector, legal name, short name or brand list — a continuous
+    measure rather than screening.py's binary any()-match gate above."""
+    if not keywords:
+        return 1.0
+    haystack = _sector_haystack(company)
+    hits = sum(1 for kw in keywords if kw in haystack)
+    return hits / len(keywords)
 
 
 def run_screen(store: Store, mandate_text: str) -> ScreeningResult:
@@ -165,14 +179,56 @@ def run_screen(store: Store, mandate_text: str) -> ScreeningResult:
         if not reasons:
             reasons.append("Matches the mandate's sector/geography terms; no financial filter was specified.")
 
+        # Deterministic weighted strategic-fit score (0-100), continuous rather
+        # than the boolean pass/fail above — only dimensions the mandate
+        # actually specified are included (equal-weighted), each scored
+        # from the same real observations already fetched. A missing figure
+        # scores 0 for that dimension rather than being silently excluded
+        # from the average, since "data we don't have" is itself a real
+        # (low) fit signal, not grounds to pretend the dimension isn't there.
+        criterion_scores: dict[str, float] = {
+            "sector": _sector_fit_fraction(company, criteria.sector_keywords),
+            "geography": 1.0 if (not criteria.geography_keywords or company.country == "IN") else 0.0,
+        }
+        if criteria.revenue_min_crore is not None or criteria.revenue_max_crore is not None:
+            rev_obs = _obs(store, company.id, "revenue_from_operations")
+            criterion_scores["revenue"] = (
+                proximity_score(rev_obs.value, floor=criteria.revenue_min_crore, ceiling=criteria.revenue_max_crore)
+                if rev_obs is not None
+                else 0.0
+            )
+        if criteria.ebitda_margin_min_percent is not None:
+            margin_obs = _obs(store, company.id, "ebitda_margin")
+            criterion_scores["margin"] = (
+                proximity_score(margin_obs.value, floor=criteria.ebitda_margin_min_percent)
+                if margin_obs is not None
+                else 0.0
+            )
+        equal_weight = 1.0 / len(criterion_scores)
+        weights = {name: equal_weight for name in criterion_scores}
+        fit_score = compute_weighted_fit_score(criterion_scores, weights)
+
         source_ids = {o.source_id for o in obs_used}
         sources = sorted((store.sources[s] for s in source_ids), key=lambda s: (s.tier, s.published_on))
         candidate = ScreeningCandidate(
-            company=company, matched=is_match, reasons=reasons, observations=obs_used, sources=sources
+            company=company,
+            matched=is_match,
+            reasons=reasons,
+            observations=obs_used,
+            sources=sources,
+            fit_score=fit_score,
+            fit_score_breakdown={name: round(score, 4) for name, score in criterion_scores.items()},
         )
         (matched if is_match else excluded).append(candidate)
 
-    matched.sort(key=lambda c: next((o.value for o in c.observations if o.metric == "revenue_from_operations"), 0), reverse=True)
+    # Rank by strategic fit first (the weighted score), revenue as a tiebreaker —
+    # this is the "beyond keyword match" ranking; the pass/fail gate above still
+    # decides matched vs. excluded, but within each group fit_score orders them.
+    matched.sort(
+        key=lambda c: (c.fit_score or 0.0, next((o.value for o in c.observations if o.metric == "revenue_from_operations"), 0)),
+        reverse=True,
+    )
+    excluded.sort(key=lambda c: c.fit_score or 0.0, reverse=True)
 
     return ScreeningResult(
         criteria=criteria,

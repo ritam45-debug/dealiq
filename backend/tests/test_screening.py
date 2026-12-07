@@ -107,3 +107,45 @@ def test_no_financial_filter_matches_all_on_sector_alone(store):
 def test_universe_notes_are_surfaced(store):
     result = run_screen(store, "snacks companies")
     assert any("not a market screen" in n for n in result.universe_notes)
+
+
+# --- strategic-fit scoring (beyond keyword match) --------------------------
+
+def test_every_candidate_gets_a_fit_score(store):
+    result = run_screen(store, "revenue between 1000 crore and 2000 crore")
+    for candidate in result.matched + result.excluded:
+        assert candidate.fit_score is not None
+        assert 0.0 <= candidate.fit_score <= 100.0
+        assert candidate.fit_score_breakdown
+
+
+def test_fit_score_breakdown_includes_active_mandate_dimensions(store):
+    result = run_screen(store, "EBITDA margin above 12%")
+    for candidate in result.matched + result.excluded:
+        assert set(candidate.fit_score_breakdown.keys()) == {"sector", "geography", "margin"}
+        # Mandate carried no sector keywords and only Indian companies exist -> both 1.0.
+        assert candidate.fit_score_breakdown["sector"] == pytest.approx(1.0)
+        assert candidate.fit_score_breakdown["geography"] == pytest.approx(1.0)
+
+
+def test_fit_score_ranks_closer_misses_above_further_ones(store):
+    # Prataap (8.7% margin) should score higher on the margin dimension than
+    # a mandate floor it misses by less would than one it misses by more.
+    tight = run_screen(store, "EBITDA margin above 9%")
+    loose_miss = run_screen(store, "EBITDA margin above 20%")
+    prataap_tight = next(c for c in tight.excluded if c.company.short_name == "Prataap Snacks")
+    prataap_loose = next(c for c in loose_miss.excluded if c.company.short_name == "Prataap Snacks")
+    assert prataap_tight.fit_score_breakdown["margin"] > prataap_loose.fit_score_breakdown["margin"]
+    assert prataap_tight.fit_score > prataap_loose.fit_score
+
+
+def test_matched_candidates_sorted_by_fit_score_descending(store):
+    result = run_screen(store, "revenue between 1000 crore and 2000 crore")
+    scores = [c.fit_score for c in result.matched]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_missing_observation_scores_zero_on_that_dimension(store):
+    result = run_screen(store, "revenue between 1000 crore and 2000 crore")
+    bikaji = next(c for c in result.excluded if c.company.short_name == "Bikaji")
+    assert bikaji.fit_score_breakdown["revenue"] == pytest.approx(0.0)

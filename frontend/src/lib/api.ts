@@ -143,6 +143,8 @@ export interface ScreeningCandidate {
   reasons: string[];
   observations: Observation[];
   sources: Source[];
+  fit_score: number | null; // 0-100, deterministic weighted strategic fit
+  fit_score_breakdown: Record<string, number> | null;
 }
 
 export interface ScreeningResult {

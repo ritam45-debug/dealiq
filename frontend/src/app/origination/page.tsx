@@ -31,9 +31,23 @@ function SourceChip({ source }: { source: Source }) {
   );
 }
 
+function FitScoreBadge({ score, breakdown }: { score: number; breakdown: Record<string, number> | null }) {
+  const title = breakdown
+    ? Object.entries(breakdown)
+        .map(([name, s]) => `${name}: ${Math.round(s * 100)}%`)
+        .join(" · ")
+    : undefined;
+  const tone = score >= 75 ? "text-ok" : score >= 40 ? "text-amber-600 dark:text-amber-400" : "text-ink-3";
+  return (
+    <span title={title} className={`num rounded border border-rule px-1.5 py-0.5 text-[12px] font-medium ${tone}`}>
+      Fit {Math.round(score)}
+    </span>
+  );
+}
+
 function CandidateCard({ candidate }: { candidate: ScreeningCandidate }) {
   const { prefs } = usePreferences();
-  const { company, reasons, observations, sources, matched } = candidate;
+  const { company, reasons, observations, sources, matched, fit_score, fit_score_breakdown } = candidate;
   return (
     <div className={`rounded-md border p-4 ${matched ? "border-rule-strong bg-panel" : "border-rule bg-panel-sunk opacity-80"}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -45,7 +59,10 @@ function CandidateCard({ candidate }: { candidate: ScreeningCandidate }) {
             {company.bse_code && ` · BSE: ${company.bse_code}`}
           </p>
         </div>
-        <p className="text-[13px] text-ink-3">{company.sector}</p>
+        <div className="flex items-center gap-2">
+          <p className="text-[13px] text-ink-3">{company.sector}</p>
+          {fit_score != null && <FitScoreBadge score={fit_score} breakdown={fit_score_breakdown} />}
+        </div>
       </div>
 
       {observations.length > 0 && (
@@ -176,8 +193,9 @@ export default function OriginationPage() {
         <h1 className="mt-1 text-[34px] font-semibold">Deal Origination</h1>
         <p className="mt-2 max-w-[68ch] text-ink-2">
           Describe an acquisition mandate in plain language. DEALIQ parses the revenue band, profitability
-          requirement and sector terms deterministically, then screens them against a sourced universe —
-          no figure is shown without the filing it came from.
+          requirement and sector terms deterministically, screens them against a sourced universe, and ranks
+          every candidate — matched or excluded — by a weighted strategic-fit score across the mandate&apos;s
+          actual criteria, not just a keyword pass/fail. No figure is shown without the filing it came from.
         </p>
       </header>
 
