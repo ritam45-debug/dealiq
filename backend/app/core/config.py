@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     llm_provider: str = Field(default="gemini", alias="DEALIQ_LLM_PROVIDER")  # gemini | anthropic
     gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
     gemini_model: str = Field(default="gemini-2.5-flash", alias="DEALIQ_GEMINI_MODEL")
+    # Embedding model is pinned independently of the generation model above — the
+    # pgvector column (document_chunks.embedding) is a fixed vector(768) dimension,
+    # so changing this needs a new migration, not just a config change.
+    gemini_embedding_model: str = Field(default="text-embedding-004", alias="DEALIQ_GEMINI_EMBEDDING_MODEL")
+    gemini_embedding_dimensions: int = Field(default=768, alias="DEALIQ_GEMINI_EMBEDDING_DIMENSIONS")
     anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
     llm_model: str = Field(default="claude-sonnet-5-5", alias="DEALIQ_LLM_MODEL")
 

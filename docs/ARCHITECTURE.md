@@ -58,7 +58,7 @@ Status: **Phase 3 (Financial Analysis & Valuation) complete; Phase 4 (Document I
 |---|--------|-------|-----------------|-------|
 | — | Overview | `/` | `api/overview` | 1 ✅ |
 | 1 | Deal Origination | `/origination` | `services/screening` | 2 ✅ (foundation) |
-| 2 | Company Intelligence | `/intelligence` | `services/documents` | 4 ✅ (foundation — upload/parse/chunk; see §4c) |
+| 2 | Company Intelligence | `/intelligence` | `services/documents`, `services/embeddings` | 4 ✅ (foundation — upload/parse/chunk/embed/retrieve; see §4c, §5b) |
 | 3 | Financial Analysis | `/analysis` | `services/finance/ratios` | 3 ✅ (foundation — see §4b) |
 | 4 | Valuation Centre | `/valuation` | `services/finance/{dcf,comps}` | 3 ✅ (foundation — see §4b) |
 | 5 | Synergy Analysis | `/synergies` | `services/finance/synergies` | 5 |
@@ -120,7 +120,7 @@ The CCA and DCF engines are fully built and tested but have no live assumption/m
 
 API: `POST /api/v1/documents` (multipart upload: `file`, optional `company_id`/`deal_id`/`source_id` form fields — validated against the database if given), `GET /api/v1/documents` (list), `GET /api/v1/documents/{id}/chunks`. No frontend page yet for this — that's part of the Company Intelligence workspace build, still to come.
 
-**What Phase 4 still needs**, in order: embeddings (Gemini `text-embedding-004`, populating the `document_chunks.embedding vector(768)` column left null by ingestion) and pgvector similarity search; a LangGraph agent that does RAG Q&A over the embedded chunks with page citations; the Company Intelligence frontend workspace. These are separate tasks specifically so that a parse failure is caught before any embedding API call, and so embeddings (the first place this project calls a live LLM API) can be verified independently of ingestion.
+Embeddings and pgvector retrieval are now built on top of this — see §5b. **What Phase 4 still needs**: a LangGraph agent that does RAG Q&A over the retrieved chunks with page citations (turning `GET /api/v1/intelligence/search`'s raw chunk list into an actual answer); the Company Intelligence frontend workspace.
 
 ---
 
@@ -142,6 +142,15 @@ Practical differences to design around, not just swap a base URL for:
 - **Rate limits.** Google AI Studio's free tier has low per-minute/per-day request caps — fine for development, but the orchestrator needs backoff/retry and a per-agent-run budget so one hung run doesn't exhaust the day's quota.
 - **Structured output.** Gemini's JSON-schema-constrained output and function calling are not drop-in identical to Claude's tool_use; the agent output parser is written against Gemini's format first, with an adapter layer for Anthropic rather than one shared ad-hoc parser.
 - **Embeddings.** Gemini's `text-embedding-004` is a separate call from the chat model and returns 768-dim vectors (see §4's `document_chunks` table). An embedding-provider swap means a new migration, not an in-place edit.
+
+### 5b. Embeddings + pgvector retrieval — what's built, and the network restriction that blocked live verification
+
+`app/services/embeddings/gemini.py` wraps `google-genai`'s `embed_content()` behind a single function, `embed_texts(texts) -> list[list[float]]` — every other module (the embedding pipeline, retrieval) calls only this function, never the SDK directly, so the LLM boundary is one easily-mocked seam. It validates the response shape before trusting it: raises if Gemini returns a different number of vectors than texts sent, or a vector of the wrong dimension (guards against a future model/config change silently corrupting the `vector(768)` column), rather than inserting a malformed embedding. `app/services/documents/embedding_pipeline.py`'s `embed_document_chunks()` embeds whatever chunks of a document don't have an embedding yet, in batches, committing after each batch — idempotent, so re-running after a partial failure (quota, network) only pays for what's still missing. `app/services/documents/retrieval.py`'s `search_similar_chunks()` embeds a query and runs a cosine-distance nearest-neighbour query against the `document_chunks_embedding` hnsw index, joined back to `documents` for the file name, optionally filtered to one document or one company. New API: `POST /api/v1/documents/{id}/embed`, `GET /api/v1/intelligence/search?q=...`. Both return `503` (not a fabricated result) when no database or no Gemini key is configured, and the embed endpoint returns `502` if the Gemini call itself fails.
+
+**A live Gemini call is blocked in this project's own development sandbox** — this was tested directly (`client.models.embed_content(...)`) with the real, configured `GEMINI_API_KEY`, and it fails with `403 Forbidden (agent proxy: no rule or network setting allows this host)`: the sandbox's egress allowlist does not include `generativelanguage.googleapis.com`. This is the same situation already documented for the NSE/BSE adapters in §4a — a network-layer restriction specific to this sandbox, not a problem with the code or the key. Three things were done instead of either faking success or leaving this untested:
+1. **Every other layer was verified for real.** Postgres was brought up locally (with the pgvector extension present) and `embed_document_chunks()`/`search_similar_chunks()` were run against it with `embed_texts()` mocked to return deterministic fake vectors — this proves the SQL (vector literal formatting, the hnsw cosine-distance query, the join, the per-document and per-company filters, idempotency) is correct, independent of whether Gemini itself is reachable.
+2. **The Gemini client's response-validation logic was verified with a mocked `google.genai.Client`** (dimension mismatch, count mismatch, missing API key, underlying exception passthrough) — `tests/test_embeddings_gemini.py`.
+3. **A real, unmocked call is one environment variable away.** `tests/test_embeddings_gemini.py::test_embed_texts_live_call` is marked `live_llm` and skipped unless `DEALIQ_ALLOW_LIVE_LLM=1` — running it on a host without this sandbox's egress restriction (a normal cloud VM, a CI runner, or a developer's own machine) is what actually proves the API key is valid and the full path works end-to-end. This hasn't been run from inside this sandbox because it structurally cannot succeed here, not because it wasn't attempted.
 
 ```
              ┌──────────── Orchestrator ────────────┐

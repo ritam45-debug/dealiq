@@ -109,11 +109,11 @@ The health endpoint then reports `database: connected`, and `data_store.backend`
 ## Tests and checks
 
 ```bash
-cd backend && pytest -q                          # 140 tests (150 with DATABASE_URL set — see below)
+cd backend && pytest -q                          # 146 tests (163 with DATABASE_URL set — see below)
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
-The backend suite covers the finance functions (ratios, DCF, comparables/precedents) against hand-calculated reference values, point-in-time filtering (including a check that no post-announcement date appears anywhere in the deal-date response, and that calculated metrics never pair one company's figures against another's), seed-data integrity rules, Deal Origination mandate parsing and screening, NSE/BSE adapter parsing (against synthetic schema fixtures — see [limits](docs/ARCHITECTURE.md#4a-two-repositories-one-interface-and-what-ingestion-means-right-now)), API endpoints and rate limiting. Two tests are `live_ingestion`-marked and skipped unless `DEALIQ_ALLOW_LIVE_INGESTION=1` is set on a host with real internet access; five more (`test_postgres_store.py`) run only when `DATABASE_URL` points at a reachable Postgres.
+The backend suite covers the finance functions (ratios, DCF, comparables/precedents) against hand-calculated reference values, point-in-time filtering (including a check that no post-announcement date appears anywhere in the deal-date response, and that calculated metrics never pair one company's figures against another's), seed-data integrity rules, Deal Origination mandate parsing and screening, NSE/BSE adapter parsing (against synthetic schema fixtures — see [limits](docs/ARCHITECTURE.md#4a-two-repositories-one-interface-and-what-ingestion-means-right-now)), document parsing/chunking (against a real PDF built with reportlab), the embedding client (mocked — see §5a), pgvector retrieval (against a real Postgres, embeddings mocked), API endpoints and rate limiting. A handful of tests are gated and skipped unless their environment is present: `live_ingestion`-marked tests need `DEALIQ_ALLOW_LIVE_INGESTION=1` on a host with real internet access; `live_llm`-marked tests need `DEALIQ_ALLOW_LIVE_LLM=1`, similarly; everything in `test_postgres_store.py`, `test_document_ingestion.py` and `test_document_retrieval.py` needs `DATABASE_URL` pointing at a reachable Postgres with the pgvector extension.
 
 ## Environment variables
 
@@ -122,9 +122,11 @@ The backend suite covers the finance functions (ratios, DCF, comparables/precede
 | `DATABASE_URL` | backend | No | Postgres / Supabase connection string — switches the repository from the seed store to Postgres (see Database, above) |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | backend | Phase 2+ | Storage + auth |
 | `DEALIQ_LLM_PROVIDER` | backend | No (default `gemini`) | `gemini` or `anthropic` — see `docs/ARCHITECTURE.md` §5a |
-| `GEMINI_API_KEY` | backend | Phase 4 (if using Gemini) | AI agents |
+| `GEMINI_API_KEY` | backend | Phase 4 (if using Gemini) | Embeddings (text-embedding-004) and AI agents |
+| `DEALIQ_GEMINI_EMBEDDING_MODEL` | backend | No (default `text-embedding-004`) | Pinned separately from the generation model — changing it needs a new pgvector-dimension migration |
 | `ANTHROPIC_API_KEY` | backend | Phase 4 (if `DEALIQ_LLM_PROVIDER=anthropic`) | AI agents |
 | `DEALIQ_ALLOW_LIVE_INGESTION` | backend | No | Set to `1` to run the NSE/BSE live-call tests on a host with real internet access |
+| `DEALIQ_ALLOW_LIVE_LLM` | backend | No | Set to `1` to run the real Gemini embedding-call test on a host with real internet access (see `docs/ARCHITECTURE.md` §5a — blocked in this project's own sandbox) |
 | `DEALIQ_CORS_ORIGINS` | backend | No | Allowed frontend origins |
 | `DEALIQ_RATE_LIMIT_PER_MINUTE` | backend | No | Per-client request limit (default 120) |
 | `NEXT_PUBLIC_API_BASE_URL` | frontend | Yes | Backend URL |

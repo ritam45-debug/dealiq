@@ -11,8 +11,11 @@ from app.models.provenance import Source
 from app.models.screening import ScreeningResult
 from app.repositories.seed_store import get_store
 from app.services.deals import DealNotFound, build_deal_view
+from app.services.documents.embedding_pipeline import embed_document_chunks
 from app.services.documents.parsing import PdfParseError
+from app.services.documents.retrieval import search_similar_chunks
 from app.services.documents.storage import DocumentsUnavailable, InvalidUpload, get_document_chunks, ingest_pdf, list_documents
+from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnavailable
 from app.services.modules import MODULES, ModuleInfo
 from app.services.screening import SCREENING_FILE_STEM, run_screen
 
@@ -156,3 +159,57 @@ def document_chunks(document_id: str) -> list[dict]:
     if not chunks:
         raise HTTPException(status_code=404, detail=f"No chunks found for document '{document_id}' (unknown ID, or parsing produced no text)")
     return chunks
+
+
+@router.post("/documents/{document_id}/embed")
+def embed_document(document_id: str) -> dict:
+    """Embed every not-yet-embedded chunk of a document with Gemini
+    text-embedding-004. Idempotent — re-running only embeds what's still
+    missing. Returns 503 if no database or no Gemini key is configured, and
+    502 if the Gemini call itself fails (network, quota, auth)."""
+    try:
+        result = embed_document_chunks(document_id)
+    except DocumentsUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except EmbeddingsUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except EmbeddingsCallFailed as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {
+        "document_id": result.document_id,
+        "chunks_embedded": result.chunks_embedded,
+        "chunks_already_embedded": result.chunks_already_embedded,
+    }
+
+
+@router.get("/intelligence/search")
+def intelligence_search(
+    q: str = Query(..., min_length=1),
+    top_k: int = Query(default=5, ge=1, le=20),
+    document_id: str | None = Query(default=None),
+    company_id: str | None = Query(default=None),
+) -> list[dict]:
+    """RAG retrieval only — embeds the query and returns the most similar
+    chunks with page numbers, for the Company Intelligence module. Does not
+    call an LLM to generate an answer; that's a separate, later step so a
+    broken answer-generation step never hides whether retrieval itself
+    found anything real."""
+    try:
+        results = search_similar_chunks(q, top_k=top_k, document_id=document_id, company_id=company_id)
+    except DocumentsUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except EmbeddingsUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except EmbeddingsCallFailed as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return [
+        {
+            "document_id": r.document_id,
+            "file_name": r.file_name,
+            "page_number": r.page_number,
+            "chunk_index": r.chunk_index,
+            "content": r.content,
+            "similarity": round(r.similarity, 4),
+        }
+        for r in results
+    ]

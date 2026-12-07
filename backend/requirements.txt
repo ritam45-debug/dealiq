@@ -14,3 +14,6 @@ httpx==0.28.1
 # Phase 4: document ingestion (PDF text extraction with page numbers)
 pdfplumber==0.11.10
 python-multipart==0.0.32
+
+# Phase 4: embeddings (Gemini text-embedding-004) + pgvector RAG retrieval
+google-genai==3.7.0
