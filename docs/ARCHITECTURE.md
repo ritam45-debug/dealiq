@@ -58,7 +58,7 @@ Status: **Phase 3 (Financial Analysis & Valuation) complete; Phase 4 (Document I
 |---|--------|-------|-----------------|-------|
 | — | Overview | `/` | `api/overview` | 1 ✅ |
 | 1 | Deal Origination | `/origination` | `services/screening` | 2 ✅ (foundation) |
-| 2 | Company Intelligence | `/intelligence` | `services/documents`, `services/embeddings` | 4 ✅ (foundation — upload/parse/chunk/embed/retrieve; see §4c, §5b) |
+| 2 | Company Intelligence | `/intelligence` | `services/documents`, `services/embeddings`, `services/agents` | 4 ✅ (foundation — upload/parse/chunk/embed/retrieve/ask; see §4c, §5b, §5c) |
 | 3 | Financial Analysis | `/analysis` | `services/finance/ratios` | 3 ✅ (foundation — see §4b) |
 | 4 | Valuation Centre | `/valuation` | `services/finance/{dcf,comps}` | 3 ✅ (foundation — see §4b) |
 | 5 | Synergy Analysis | `/synergies` | `services/finance/synergies` | 5 |
@@ -120,7 +120,7 @@ The CCA and DCF engines are fully built and tested but have no live assumption/m
 
 API: `POST /api/v1/documents` (multipart upload: `file`, optional `company_id`/`deal_id`/`source_id` form fields — validated against the database if given), `GET /api/v1/documents` (list), `GET /api/v1/documents/{id}/chunks`. No frontend page yet for this — that's part of the Company Intelligence workspace build, still to come.
 
-Embeddings and pgvector retrieval are now built on top of this — see §5b. **What Phase 4 still needs**: a LangGraph agent that does RAG Q&A over the retrieved chunks with page citations (turning `GET /api/v1/intelligence/search`'s raw chunk list into an actual answer); the Company Intelligence frontend workspace.
+Embeddings and pgvector retrieval are now built on top of this — see §5b. A LangGraph agent now turns retrieval into a cited answer — see §5c. **What Phase 4 still needs**: the Company Intelligence frontend workspace (upload, ask-a-question, citations) to call these endpoints.
 
 ---
 
@@ -166,6 +166,20 @@ Rules enforced in code:
 - Agents call **tools** (`compute_dcf`, `get_observations`, …) for every number; tool outputs are tagged `CALCULATED`/`VERIFIED`.
 - The Devil's Advocate receives the same evidence but a separate system prompt and no access to the Committee's draft verdict until it has written its own critique.
 - Human review checkpoints after Valuation and before the final Committee recommendation.
+
+### 5c. The 10-agent LangGraph skeleton — what's real, what's an honest stub
+
+`app/services/agents/state.py` defines `DealContext`, the Pydantic model that is the graph's shared state (`deal_id`, `as_of`, the per-agent narrative fields listed in §5's diagram, plus `qa_question`/`qa_answer`/`qa_citations` for Company Intelligence Q&A, and `agent_trace: list[AgentRunRecord]` — every node appends one record with its own `status` ("ok" / "not_implemented" / "error") and timestamps, so a caller can see exactly what ran without guessing from which fields got filled in). `app/services/agents/graph.py`'s `build_deal_graph()` wires all 10 agents named in §5's diagram (plus Company Intelligence, listed separately since it answers document questions rather than sizing the deal) into a single linear `StateGraph(DealContext)`, in execution order `origination → research → company_intelligence → financial_analyst → valuation → synergy → risk → structuring → devils_advocate → investment_committee`.
+
+Two nodes are real in this phase:
+- **`research_node`** builds a facts string from the existing, already-tested `build_deal_view()` (deal name, dates, `as_of`, and the data-limitation notes §4a's seed data already carries) and asks the LLM to draft a plain-language brief — the system prompt explicitly instructs it to use only the given facts and never invent a number. Output is tagged `research_provenance: "AI_GENERATED"`.
+- **`company_intelligence_node`** answers `qa_question` (when one is given) by calling `search_similar_chunks()` from §5b, and — only if chunks were actually found, otherwise it returns a canned "no matching excerpts" answer without calling the LLM at all — asks the LLM to answer using only the retrieved chunks, each tagged with its page number, and to cite pages inline (`(p. 3)`). The chunks' `document_id`/`file_name`/`page_number`/`similarity` become structured `Citation` objects in the response, not just inline text, so the frontend can render real citation links rather than parsing prose.
+
+The other 8 agents (`origination`, `financial_analyst`, `valuation`, `synergy`, `risk`, `structuring`, `devils_advocate`, `investment_committee`) are **deliberate stubs**: each one appends an `agent_trace` record with `status: "not_implemented"` and writes nothing else — no placeholder narrative, no invented recommendation. This follows the same no-invented-numbers discipline as the finance engines: an agent that isn't built yet says so in the trace rather than returning plausible-sounding prose that looks finished. A node that errors (deal not found, LLM unavailable, a failed Gemini call) records `status: "error"` with a `detail` message instead of raising — the rest of the graph still runs to completion, so one agent's outage never blocks the others' trace from being visible.
+
+API: `POST /api/v1/agents/run` — body `{deal_id, as_of?, qa_question?}`, returns `research_brief`/`research_provenance`, `qa_answer`/`qa_provenance`/`qa_citations`, and the full `agent_trace`. Always `200` (partial failure is a normal, visible graph outcome, not an HTTP error) unless the request body itself is malformed.
+
+Verification: `tests/test_agent_llm.py` (provider dispatch, Gemini success/empty-response/exception paths, all against a mocked `google.genai.Client` — same "LLM boundary is one mockable seam" approach as §5b) and `tests/test_agent_graph.py` (both real nodes' success/empty/error paths with a mocked `LLMClient`, plus a structural test asserting the compiled graph's node set matches the 10 agent names, and an end-to-end invocation asserting `agent_trace` runs in the documented order with stub agents correctly marked `not_implemented`). The same sandbox network restriction documented in §5b applies here too — no live Gemini call from inside this sandbox — so these are all mocked-LLM tests; `tests/test_embeddings_gemini.py::test_embed_texts_live_call`'s `live_llm` marker is the one real-call path, and it covers the same underlying client this module uses.
 
 ---
 

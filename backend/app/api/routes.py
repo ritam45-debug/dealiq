@@ -16,6 +16,8 @@ from app.services.documents.parsing import PdfParseError
 from app.services.documents.retrieval import search_similar_chunks
 from app.services.documents.storage import DocumentsUnavailable, InvalidUpload, get_document_chunks, ingest_pdf, list_documents
 from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnavailable
+from app.services.agents.graph import build_deal_graph
+from app.services.agents.state import DealContext
 from app.services.modules import MODULES, ModuleInfo
 from app.services.screening import SCREENING_FILE_STEM, run_screen
 
@@ -213,3 +215,43 @@ def intelligence_search(
         }
         for r in results
     ]
+
+
+class AgentRunRequest(BaseModel):
+    deal_id: str
+    as_of: date | None = None
+    qa_question: str | None = None
+
+
+@router.post("/agents/run")
+def run_agents(req: AgentRunRequest) -> dict:
+    """Invokes the 10-agent LangGraph skeleton for a deal. Research and
+    Company Intelligence Q&A run for real (Gemini + the deterministic deal
+    view / pgvector retrieval); the remaining agents are honest stubs that
+    log a 'not_implemented' trace entry rather than inventing narrative.
+    A node failure (LLM unavailable, deal not found, etc.) is recorded in
+    agent_trace as an 'error' and does not stop the rest of the graph, so
+    this endpoint returns 200 with the trace showing exactly what ran."""
+    as_of = req.as_of or date.today()
+    state = DealContext(deal_id=req.deal_id, as_of=as_of, qa_question=req.qa_question)
+    graph = build_deal_graph()
+    result = graph.invoke(state)
+    return {
+        "deal_id": req.deal_id,
+        "as_of": as_of.isoformat(),
+        "research_brief": result.get("research_brief"),
+        "research_provenance": result.get("research_provenance"),
+        "qa_answer": result.get("qa_answer"),
+        "qa_provenance": result.get("qa_provenance"),
+        "qa_citations": [c.model_dump() for c in result.get("qa_citations") or []],
+        "agent_trace": [
+            {
+                "agent": t.agent,
+                "status": t.status,
+                "started_at": t.started_at.isoformat(),
+                "finished_at": t.finished_at.isoformat() if t.finished_at else None,
+                "detail": t.detail,
+            }
+            for t in result.get("agent_trace") or []
+        ],
+    }

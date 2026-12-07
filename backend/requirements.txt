@@ -17,3 +17,6 @@ python-multipart==0.0.32
 
 # Phase 4: embeddings (Gemini text-embedding-004) + pgvector RAG retrieval
 google-genai==3.7.0
+
+# Phase 4: LangGraph multi-agent orchestration skeleton
+langgraph==1.2.25
