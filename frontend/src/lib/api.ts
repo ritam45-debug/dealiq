@@ -258,6 +258,101 @@ export async function embedDocument(documentId: string): Promise<{ document_id: 
   return handleJsonResponse(res);
 }
 
+// --- Agent graph (Phase 5/6: synergy, risk, structuring, Devil's Advocate, Investment Committee) ---
+
+export interface SynergyAssumptions {
+  cost_synergies_annual: number;
+  revenue_synergies_annual: number;
+  revenue_synergy_margin: number; // decimal 0-1
+  ramp_schedule: number[]; // fraction of run-rate per year
+  tax_rate: number; // decimal
+  discount_rate: number; // decimal
+}
+
+export interface SynergyYearResult {
+  year: number;
+  ramp_fraction: number;
+  pretax_synergies: number;
+  after_tax_synergies: number;
+  present_value: number;
+}
+
+export interface SynergyResult {
+  years: SynergyYearResult[];
+  total_after_tax_undiscounted: number;
+  present_value: number;
+}
+
+export interface StructuringAssumptions {
+  acquirer_net_income: number;
+  acquirer_shares_outstanding: number;
+  target_net_income: number;
+  cash_consideration: number;
+  new_shares_issued?: number;
+  financing_rate?: number; // decimal
+  tax_rate: number; // decimal
+  pretax_synergies_annual?: number;
+}
+
+export interface StructuringResult {
+  standalone_eps: number;
+  pro_forma_eps: number;
+  accretion_dilution_pct: number;
+  pro_forma_net_income: number;
+  pro_forma_shares_outstanding: number;
+}
+
+export interface AgentTraceEntry {
+  agent: string;
+  status: "ok" | "not_implemented" | "error";
+  started_at: string;
+  finished_at: string | null;
+  detail: string | null;
+}
+
+export interface AgentRunResult {
+  deal_id: string;
+  as_of: string;
+  research_brief: string | null;
+  research_provenance: ProvenanceClass | null;
+  qa_answer: string | null;
+  qa_provenance: ProvenanceClass | null;
+  qa_citations: Citation[];
+  synergy_result: SynergyResult | null;
+  synergy_notes: string | null;
+  synergy_provenance: ProvenanceClass | null;
+  risk_notes: string | null;
+  risk_provenance: ProvenanceClass | null;
+  structuring_result: StructuringResult | null;
+  structuring_notes: string | null;
+  structuring_provenance: ProvenanceClass | null;
+  devils_advocate_notes: string | null;
+  devils_advocate_provenance: ProvenanceClass | null;
+  investment_committee_recommendation: string | null;
+  investment_committee_provenance: ProvenanceClass | null;
+  agent_trace: AgentTraceEntry[];
+}
+
+export async function runAgents(
+  body: { deal_id: string; as_of?: string; qa_question?: string; synergy_assumptions?: SynergyAssumptions; structuring_assumptions?: StructuringAssumptions },
+  signal?: AbortSignal
+): Promise<AgentRunResult> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/v1/agents/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+      cache: "no-store",
+    });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError(`Can't reach the DEALIQ API at ${API_BASE}. Start the backend (see README) and retry.`);
+  }
+  return handleJsonResponse<AgentRunResult>(res);
+}
+
 export async function askIntelligence(question: string, signal?: AbortSignal): Promise<IntelligenceAskResult> {
   let res: Response;
   try {

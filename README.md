@@ -29,7 +29,8 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | Segment & governance analysis | Phase 4 (ongoing) |
 | Synergy PV engine + agent, EPS accretion/dilution engine + agent, Risk agent (`POST /api/v1/agents/run` with `synergy_assumptions`/`structuring_assumptions`) — deterministic engines unit-tested against hand-calculated references; only compute a number when the caller supplies assumptions | — |
 | Devil's Advocate + Investment Committee agents (critique and synthesize whatever other agents actually ran, naming what's missing rather than inventing it) | — |
-| Synergy / Risk / Structuring / Investment Committee frontend workspaces (editable assumptions, risk scoring UI, IC memo page) | Phase 5/6 (ongoing) |
+| `/synergies`, `/risk`, `/structuring`, `/committee` frontend workspaces (editable assumptions, one-click risk brief, full-pipeline IC recommendation, all with a per-agent run trace) | — |
+| Probability × impact risk scoring engine, pro forma balance sheet, human review checkpoints | Phase 5/6 (ongoing) |
 
 ---
 

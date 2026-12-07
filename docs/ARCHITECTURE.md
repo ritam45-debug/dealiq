@@ -61,10 +61,10 @@ Status: **Phase 3 (Financial Analysis & Valuation) complete; Phase 4 (Document I
 | 2 | Company Intelligence | `/intelligence` | `services/documents`, `services/embeddings`, `services/agents` | 4 ✅ (foundation — upload/parse/chunk/embed/retrieve/ask, with a working frontend workspace; see §4c, §5b, §5c, §5d) |
 | 3 | Financial Analysis | `/analysis` | `services/finance/ratios` | 3 ✅ (foundation — see §4b) |
 | 4 | Valuation Centre | `/valuation` | `services/finance/{dcf,comps}` | 3 ✅ (foundation — see §4b) |
-| 5 | Synergy Analysis | `/synergies` | `services/finance/synergies`, `services/agents` | 5 ✅ (foundation — PV engine + agent; frontend workspace still planned; see §5e) |
-| 6 | Risk Intelligence | `/risk` | `services/agents` | 5 ✅ (foundation — agent only, no scoring UI yet; see §5e) |
-| 7 | Deal Structuring | `/structuring` | `services/finance/accretion_dilution`, `services/agents` | 5 ✅ (foundation — EPS accretion/dilution engine + agent; frontend workspace still planned; see §5e) |
-| 8 | Investment Committee | `/committee` | `services/agents` | 6 ✅ (foundation — Devil's Advocate + Investment Committee agents; memo frontend still planned; see §5f) |
+| 5 | Synergy Analysis | `/synergies` | `services/finance/synergies`, `services/agents` | 5 ✅ (foundation — PV engine + agent, with an editable-assumptions frontend; see §5e, §5g) |
+| 6 | Risk Intelligence | `/risk` | `services/agents` | 5 ✅ (foundation — agent + frontend; no numeric scoring engine yet; see §5e, §5g) |
+| 7 | Deal Structuring | `/structuring` | `services/finance/accretion_dilution`, `services/agents` | 5 ✅ (foundation — EPS accretion/dilution engine + agent, with an editable-assumptions frontend; see §5e, §5g) |
+| 8 | Investment Committee | `/committee` | `services/agents` | 6 ✅ (foundation — Devil's Advocate + Investment Committee agents, with a full-pipeline frontend; see §5f, §5g) |
 | — | Data Sources | `/data-sources` | `api/provenance` | 1 ✅ (registry), 2 ✅ (NSE/BSE adapters, parsing only) |
 | — | Settings | `/settings` | client-side | 1 ✅ |
 
@@ -205,6 +205,17 @@ Both engines only run inside the agent graph when the caller supplies the matchi
 `investment_committee_node` synthesizes a recommendation from whatever combination of Research/Synergy/Risk/Structuring/Devil's-Advocate output is actually present, and its prompt explicitly lists which agents' output it had and which it didn't (`"Missing (not run this time): Synergy, Structuring."`) — the system prompt forbids implying a fuller analysis happened than what it was actually given. Like Devil's Advocate, if literally nothing is available, it records `"not_implemented"`.
 
 Verification: `tests/test_agent_graph.py` covers every new node's success path (with a mocked `LLMClient`, consistent with §5b/§5c's "LLM boundary is one mockable seam" approach), its "not enough to run on" path, and — for Synergy/Structuring — both a bad-assumptions `ValueError` path and the case where the deterministic number is computed successfully but the narrative LLM call then fails (the real number is kept; only the trace is marked `"error"`). `tests/test_api.py` exercises `POST /api/v1/agents/run` end-to-end with both assumption objects supplied over real HTTP. Verified live against local Postgres: with a real `GEMINI_API_KEY` configured but every narrative call blocked by this sandbox's egress policy (§5b), the synergy and structuring numbers still came back fully correct (e.g. `present_value: 115.289...`, `accretion_dilution_pct: 0.082`) while every LLM-dependent node's trace entry honestly reported the same sandbox-network error — confirming the deterministic layer is fully decoupled from, and unaffected by, whether the LLM is reachable.
+
+### 5g. Synergy / Risk / Structuring / Investment Committee frontend workspaces
+
+Four small pages, each calling the one `POST /api/v1/agents/run` endpoint with whichever inputs that page is responsible for, and each rendering a shared `<AgentTrace>` component (`frontend/src/components/AgentTrace.tsx`) that lists every one of the 10 agents' status (ran / failed / not run) with its detail message — so a page never hides a partial or failed run behind a generic spinner-then-blank-state.
+
+- **`/synergies`**: an editable-assumptions form (run-rates, revenue margin, ramp schedule, tax and discount rate) feeding `synergy_assumptions`; on success, renders the real year-by-year PV table and the LLM's narrative, both tagged with the `ESTIMATED` provenance badge.
+- **`/structuring`**: the equivalent editable form for `structuring_assumptions` (net income, share counts, consideration mix, financing rate, optional synergies); renders standalone vs. pro forma EPS and the accretion/dilution percentage, tagged `CALCULATED` or `ESTIMATED` to match what the backend actually computed.
+- **`/risk`**: a single button — no assumptions to edit, since the Risk agent is narrative-only this phase — that runs the pipeline and shows the `AI_GENERATED`-tagged brief.
+- **`/committee`**: runs the full pipeline and lays out the recommendation (if one was reached) above every contributing agent's notes (Research, Synergy, Risk, Structuring, Devil's Advocate), each with its own provenance badge; if the committee had nothing to synthesize, the page says so rather than showing an empty recommendation box.
+
+None of these pages invents a number client-side — every figure shown is exactly what the backend returned, and a failed or skipped agent is shown as such via `AgentTrace` rather than silently omitted. Verified by running both servers against local Postgres and loading all four routes (`200` on each); the same sandbox-blocked-Gemini behavior documented in §5b/§5f means the narrative text these pages display will be empty/erroring in this environment specifically, while the deterministic Synergy/Structuring numbers render correctly regardless.
 
 ---
 
