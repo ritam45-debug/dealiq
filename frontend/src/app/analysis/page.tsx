@@ -22,26 +22,24 @@ import { Empty, ErrorState, Loading } from "@/components/States";
 // Ratio categories the Phase 3 engine (app/services/finance/ratios.py) computes,
 // and what each currently needs that isn't yet loaded as real observations for
 // either party to the case-study deal. Kept here (not just in backend docs) so
-// an analyst sees the gap right where they'd look for the ratio.
+// an analyst sees the gap right where they'd look for the ratio. TCPL's current
+// ratio/quick ratio/cash ratio, debt-to-equity/debt-to-assets/net-debt-to-EBITDA
+// and asset turnover/receivable days are now loaded (REPORTED, cross-validated
+// secondary balance-sheet figures) and show up above — see docs/ARCHITECTURE.md.
 const BLOCKED_CATEGORIES: { category: string; needs: string; metrics: string }[] = [
   {
-    category: "Liquidity",
-    needs: "current assets, current liabilities, inventories, cash and equivalents",
-    metrics: "current ratio, quick ratio, cash ratio",
+    category: "Leverage (interest-based)",
+    needs: "interest expense (not carried by the aggregators used for TCPL's balance sheet)",
+    metrics: "interest coverage",
   },
   {
-    category: "Leverage",
-    needs: "total debt, shareholders' equity, interest expense",
-    metrics: "debt-to-equity, debt-to-assets, interest coverage, net debt / EBITDA",
-  },
-  {
-    category: "Efficiency",
-    needs: "inventories, trade receivables/payables, cost of goods sold, total assets",
-    metrics: "asset turnover, inventory days, receivable days, payable days, cash conversion cycle",
+    category: "Efficiency (COGS-based)",
+    needs: "cost of goods sold, trade payables matched to it",
+    metrics: "inventory days, payable days, cash conversion cycle",
   },
   {
     category: "Return-based profitability",
-    needs: "shareholders' equity, total assets",
+    needs: "net profit (PAT) for TCPL — not yet sourced",
     metrics: "ROE, ROA, ROCE",
   },
 ];

@@ -85,6 +85,55 @@ def test_ev_to_revenue_only_attributed_to_the_company_that_owns_the_ev():
     assert "obs-cf-ev-100" in ev_metrics[0].inputs
 
 
+def test_liquidity_ratios_computed_for_tcpl_fy24():
+    view = build_deal_view(get_store(), DEAL, as_of=date(2026, 12, 6))
+    by_metric = {c.metric: c for c in view.calculated if c.label.endswith("(FY2023-24)")}
+    # current assets 7426.63 / current liabilities 6191.09 = 1.19958...
+    assert by_metric["current_ratio"].value == pytest.approx(1.1996, abs=1e-4)
+    assert by_metric["current_ratio"].provenance is ProvenanceClass.CALCULATED
+    assert set(by_metric["current_ratio"].inputs) == {"obs-tcpl-current-assets-fy24", "obs-tcpl-current-liabilities-fy24"}
+    # (7426.63 - 2769.35) / 6191.09 = 0.75230...
+    assert by_metric["quick_ratio"].value == pytest.approx(0.7523, abs=1e-4)
+    # 2319.83 / 6191.09 = 0.37469...
+    assert by_metric["cash_ratio"].value == pytest.approx(0.3747, abs=1e-4)
+
+
+def test_leverage_ratios_computed_for_tcpl_fy24():
+    view = build_deal_view(get_store(), DEAL, as_of=date(2026, 12, 6))
+    by_metric = {c.metric: c for c in view.calculated if c.label.endswith("(FY2023-24)")}
+    # 2953.85 / 17436.13 = 0.16943...
+    assert by_metric["debt_to_equity"].value == pytest.approx(0.1694, abs=1e-4)
+    # 2953.85 / 28020.94 = 0.10541...
+    assert by_metric["debt_to_assets"].value == pytest.approx(0.1054, abs=1e-4)
+    # (2953.85 - 2319.83) / 2323 = 0.27295...
+    assert by_metric["net_debt_to_ebitda"].value == pytest.approx(0.2729, abs=1e-4)
+    assert set(by_metric["net_debt_to_ebitda"].inputs) == {
+        "obs-tcpl-total-debt-fy24",
+        "obs-tcpl-cash-fy24",
+        "obs-tcpl-ebitda-fy24",
+    }
+
+
+def test_efficiency_ratios_computed_for_tcpl_fy24():
+    view = build_deal_view(get_store(), DEAL, as_of=date(2026, 12, 6))
+    by_metric = {c.metric: c for c in view.calculated if c.label.endswith("(FY2023-24)")}
+    # 15206 / 28020.94 = 0.54270...
+    assert by_metric["asset_turnover"].value == pytest.approx(0.5427, abs=1e-4)
+    # 896.75 / 15206 * 365 = 21.53...
+    assert by_metric["receivable_days"].value == pytest.approx(21.53, abs=1e-2)
+
+
+def test_balance_sheet_ratios_never_mix_two_companies():
+    view = build_deal_view(get_store(), DEAL, as_of=date(2026, 12, 6))
+    for metric in ("current_ratio", "quick_ratio", "cash_ratio", "debt_to_equity", "debt_to_assets", "net_debt_to_ebitda", "asset_turnover", "receivable_days"):
+        cms = [c for c in view.calculated if c.metric == metric]
+        obs_by_id = {o.id: o for o in view.observations}
+        for cm in cms:
+            companies = {obs_by_id[i].company_id for i in cm.inputs if i in obs_by_id}
+            assert len(companies) == 1, f"{metric} mixed inputs from {companies}"
+            assert next(iter(companies)) == "tcpl"
+
+
 def test_unknown_deal_raises():
     with pytest.raises(DealNotFound):
         build_deal_view(get_store(), "nope")

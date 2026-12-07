@@ -12,7 +12,7 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | Point-in-time control: deal-date view (12 Jan 2024) vs any later date | — |
 | Provenance badges (Verified / Reported / Calculated / Estimated / AI-generated) with source tier and page | — |
 | Deterministic EV/Revenue, YoY growth and EBITDA margin, with formulas and input lineage, grouped per-company so two companies' figures are never paired against each other | — |
-| Full deterministic ratio engine (profitability, liquidity, leverage, efficiency, common-size, horizontal/trend) — unit-tested against hand-calculated reference values; wired wherever matching observations exist | — |
+| Full deterministic ratio engine (profitability, liquidity, leverage, efficiency, common-size, horizontal/trend) — unit-tested against hand-calculated reference values; wired wherever matching observations exist, including TCPL's now-loaded consolidated balance sheet (current/quick/cash ratio, debt-to-equity/assets, net-debt/EBITDA, asset turnover, receivable days — REPORTED, cross-validated across three independent secondary aggregators) | — |
 | Deterministic DCF engine (CAPM cost of equity, WACC, FCFF, Gordon terminal value, sensitivity grid) and comparable-companies/precedent-transaction engine — both unit-tested against hand-calculated reference values | — |
 | Financial Analysis (`/analysis`) and Valuation Centre (`/valuation`) real workspaces — show exactly which ratios/methods run on real sourced data vs which are built but blocked on unloaded inputs | — |
 | Source registry, dark/light theme, custom accent, crore/million number format | — |
@@ -21,7 +21,7 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | Postgres-backed repository (same interface as the seed store; used automatically once `DATABASE_URL` is set) | — |
 | NSE/BSE announcement adapters — parsing logic only; live calls unverified in this environment, see link above | — |
 | Wider screening universe via verified NSE/BSE/SEC EDGAR ingestion | Phase 2 (ongoing) |
-| TCPL balance sheet (liquidity/leverage ratios), peer market EVs for CCA, a multi-deal precedent set, DCF assumptions UI | Phase 3 (ongoing) |
+| Peer market EVs for CCA dated to the deal period, a multi-deal precedent set, DCF assumptions UI | Phase 3 (ongoing) |
 | Document upload: PDF text extraction and page-aware chunking, stored in Postgres (`POST /api/v1/documents`) | — |
 | Embeddings + pgvector similarity search (`GET /api/v1/intelligence/search`) | — |
 | 10-agent LangGraph skeleton (`POST /api/v1/agents/run`): Research drafts a deal brief, Company Intelligence does RAG Q&A with page citations, Financial Analyst/Valuation narrate the real calculated metrics and name what's not wired; only Origination remains an honest stub | — |
@@ -115,7 +115,7 @@ The health endpoint then reports `database: connected`, and `data_store.backend`
 ## Tests and checks
 
 ```bash
-cd backend && pytest -q                          # 298 tests (309 with DATABASE_URL set — see below)
+cd backend && pytest -q                          # 302 tests (313 with DATABASE_URL set — see below)
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 

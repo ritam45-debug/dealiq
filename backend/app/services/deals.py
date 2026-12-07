@@ -98,6 +98,191 @@ def _calculated(obs: list[Observation], as_of: date) -> list[CalculatedMetric]:
                     )
                 )
 
+        out.extend(_liquidity_leverage_efficiency(company_obs, ebitdas, as_of))
+
+    return out
+
+
+def _by_metric_period(obs: list[Observation], metric: str) -> dict[str, Observation]:
+    """Latest observation for `metric`, keyed by its stated `period` string.
+    If a period has more than one observation for the metric, the latest
+    published_on wins — never silently averaging or picking the first."""
+    out: dict[str, Observation] = {}
+    for o in obs:
+        if o.metric != metric:
+            continue
+        existing = out.get(o.period)
+        if existing is None or o.published_on > existing.published_on:
+            out[o.period] = o
+    return out
+
+
+def _liquidity_leverage_efficiency(
+    company_obs: list[Observation], ebitdas: list[Observation], as_of: date
+) -> list[CalculatedMetric]:
+    """Liquidity, leverage and efficiency ratios computed when a company has the
+    matching balance-sheet observations for the same period — every pairing is
+    matched on `period` (never "latest of each"), exactly like the EBITDA
+    margin above, so two different fiscal years' figures are never divided
+    against each other for want of a same-period match."""
+    out: list[CalculatedMetric] = []
+
+    current_assets = _by_metric_period(company_obs, "current_assets")
+    current_liabilities = _by_metric_period(company_obs, "current_liabilities")
+    inventories = _by_metric_period(company_obs, "inventories")
+    cash = _by_metric_period(company_obs, "cash_and_equivalents")
+    total_assets = _by_metric_period(company_obs, "total_assets")
+    total_debt = _by_metric_period(company_obs, "total_debt")
+    equity = _by_metric_period(company_obs, "shareholders_equity")
+    receivables = _by_metric_period(company_obs, "trade_receivables")
+    payables = _by_metric_period(company_obs, "trade_payables")
+    revenues_by_period = _by_metric_period(company_obs, "revenue_from_operations")
+    ebitda_by_period = {o.period: o for o in ebitdas}
+
+    for period, ca in current_assets.items():
+        cl = current_liabilities.get(period)
+        if cl is None or ca.currency != cl.currency or ca.unit != cl.unit:
+            continue
+        try:
+            out.append(
+                CalculatedMetric(
+                    metric="current_ratio",
+                    label=f"Current ratio ({period})",
+                    value=round(fin_ratios.current_ratio(ca.value, cl.value), 4),
+                    unit="x",
+                    formula=f"Current assets ÷ current liabilities, {period}",
+                    inputs=[ca.id, cl.id],
+                    as_of=as_of,
+                )
+            )
+        except ValueError:
+            pass
+        inv = inventories.get(period)
+        if inv is not None and inv.currency == ca.currency and inv.unit == ca.unit:
+            try:
+                out.append(
+                    CalculatedMetric(
+                        metric="quick_ratio",
+                        label=f"Quick ratio ({period})",
+                        value=round(fin_ratios.quick_ratio(ca.value, inv.value, cl.value), 4),
+                        unit="x",
+                        formula=f"(Current assets − inventories) ÷ current liabilities, {period}",
+                        inputs=[ca.id, inv.id, cl.id],
+                        as_of=as_of,
+                    )
+                )
+            except ValueError:
+                pass
+        c = cash.get(period)
+        if c is not None and c.currency == cl.currency and c.unit == cl.unit:
+            try:
+                out.append(
+                    CalculatedMetric(
+                        metric="cash_ratio",
+                        label=f"Cash ratio ({period})",
+                        value=round(fin_ratios.cash_ratio(c.value, cl.value), 4),
+                        unit="x",
+                        formula=f"Cash and equivalents ÷ current liabilities, {period}",
+                        inputs=[c.id, cl.id],
+                        as_of=as_of,
+                    )
+                )
+            except ValueError:
+                pass
+
+    for period, debt in total_debt.items():
+        eq = equity.get(period)
+        if eq is not None and eq.currency == debt.currency and eq.unit == debt.unit:
+            try:
+                out.append(
+                    CalculatedMetric(
+                        metric="debt_to_equity",
+                        label=f"Debt-to-equity ({period})",
+                        value=round(fin_ratios.debt_to_equity(debt.value, eq.value), 4),
+                        unit="x",
+                        formula=f"Total debt ÷ shareholders' equity, {period}",
+                        inputs=[debt.id, eq.id],
+                        as_of=as_of,
+                    )
+                )
+            except ValueError:
+                pass
+        ta = total_assets.get(period)
+        if ta is not None and ta.currency == debt.currency and ta.unit == debt.unit:
+            try:
+                out.append(
+                    CalculatedMetric(
+                        metric="debt_to_assets",
+                        label=f"Debt-to-assets ({period})",
+                        value=round(fin_ratios.debt_to_assets(debt.value, ta.value), 4),
+                        unit="x",
+                        formula=f"Total debt ÷ total assets, {period}",
+                        inputs=[debt.id, ta.id],
+                        as_of=as_of,
+                    )
+                )
+            except ValueError:
+                pass
+        c = cash.get(period)
+        ebitda_obs = ebitda_by_period.get(period)
+        if c is not None and ebitda_obs is not None and c.currency == debt.currency and c.unit == debt.unit and ebitda_obs.currency == debt.currency:
+            try:
+                out.append(
+                    CalculatedMetric(
+                        metric="net_debt_to_ebitda",
+                        label=f"Net debt / EBITDA ({period})",
+                        value=round(fin_ratios.net_debt_to_ebitda(debt.value, c.value, ebitda_obs.value), 4),
+                        unit="x",
+                        formula=f"(Total debt − cash) ÷ EBITDA, {period}",
+                        inputs=[debt.id, c.id, ebitda_obs.id],
+                        as_of=as_of,
+                    )
+                )
+            except ValueError:
+                pass
+
+    for period, ta in total_assets.items():
+        rev = revenues_by_period.get(period)
+        if rev is not None and rev.currency == ta.currency and rev.unit == ta.unit:
+            try:
+                out.append(
+                    CalculatedMetric(
+                        metric="asset_turnover",
+                        label=f"Asset turnover ({period})",
+                        value=round(fin_ratios.asset_turnover(rev.value, ta.value), 4),
+                        unit="x",
+                        formula=f"Revenue from operations ÷ total assets, {period}",
+                        inputs=[rev.id, ta.id],
+                        as_of=as_of,
+                    )
+                )
+            except ValueError:
+                pass
+
+    for period, rec in receivables.items():
+        rev = revenues_by_period.get(period)
+        if rev is not None and rev.currency == rec.currency and rev.unit == rec.unit:
+            try:
+                out.append(
+                    CalculatedMetric(
+                        metric="receivable_days",
+                        label=f"Receivable days ({period})",
+                        value=round(fin_ratios.receivable_days(rec.value, rev.value), 2),
+                        unit="days",
+                        formula=f"Trade receivables ÷ revenue from operations × 365, {period}",
+                        inputs=[rec.id, rev.id],
+                        as_of=as_of,
+                    )
+                )
+            except ValueError:
+                pass
+
+    # payable_days needs cost of goods sold, not revenue — no COGS observation
+    # is loaded for TCPL yet, so it's intentionally left uncomputed here
+    # rather than approximated against the wrong denominator. `payables` is
+    # still collected above so trade payables show up once COGS is sourced.
+    _ = payables
+
     return out
 
 
