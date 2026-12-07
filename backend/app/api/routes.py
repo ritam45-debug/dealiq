@@ -17,7 +17,13 @@ from app.services.documents.retrieval import search_similar_chunks
 from app.services.documents.storage import DocumentsUnavailable, InvalidUpload, get_document_chunks, ingest_pdf, list_documents
 from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnavailable
 from app.services.agents.graph import build_deal_graph, company_intelligence_node
-from app.services.agents.state import DealContext, RiskAssumptions, StructuringAssumptions, SynergyAssumptions
+from app.services.agents.state import (
+    DealContext,
+    RiskAssumptions,
+    StructuringAssumptions,
+    SynergyAssumptions,
+    SynergyScenarioAssumptions,
+)
 from app.services.modules import MODULES, ModuleInfo
 from app.services.screening import SCREENING_FILE_STEM, run_screen
 
@@ -222,6 +228,7 @@ class AgentRunRequest(BaseModel):
     as_of: date | None = None
     qa_question: str | None = None
     synergy_assumptions: SynergyAssumptions | None = None
+    synergy_scenarios: list[SynergyScenarioAssumptions] | None = None
     risk_assumptions: RiskAssumptions | None = None
     structuring_assumptions: StructuringAssumptions | None = None
 
@@ -246,6 +253,7 @@ def run_agents(req: AgentRunRequest) -> dict:
         as_of=as_of,
         qa_question=req.qa_question,
         synergy_assumptions=req.synergy_assumptions,
+        synergy_scenarios=req.synergy_scenarios,
         risk_assumptions=req.risk_assumptions,
         structuring_assumptions=req.structuring_assumptions,
     )
@@ -266,6 +274,10 @@ def run_agents(req: AgentRunRequest) -> dict:
         "synergy_result": (result["synergy_result"].model_dump() if result.get("synergy_result") else None),
         "synergy_notes": result.get("synergy_notes"),
         "synergy_provenance": result.get("synergy_provenance"),
+        "synergy_scenario_results": (
+            [r.model_dump() for r in result["synergy_scenario_results"]] if result.get("synergy_scenario_results") else None
+        ),
+        "synergy_scenario_provenance": result.get("synergy_scenario_provenance"),
         "risk_score": (result["risk_score"].model_dump() if result.get("risk_score") else None),
         "risk_score_provenance": result.get("risk_score_provenance"),
         "risk_notes": result.get("risk_notes"),

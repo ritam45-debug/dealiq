@@ -67,6 +67,10 @@ class SynergyAssumptions(BaseModel):
     ramp_schedule: list[float]  # fraction of run-rate realised in each year
     tax_rate: float  # decimal
     discount_rate: float  # decimal
+    # One-time integration/transition cash outflow per year, same length as
+    # ramp_schedule (0 for a year with no spend). Gets the same tax shield
+    # and discounting as the synergies, netted against them year by year.
+    integration_costs: list[float] | None = None
 
 
 class SynergyYearResult(BaseModel):
@@ -74,13 +78,37 @@ class SynergyYearResult(BaseModel):
     ramp_fraction: float
     pretax_synergies: float
     after_tax_synergies: float
+    integration_cost_pretax: float = 0.0
+    integration_cost_after_tax: float = 0.0
+    net_after_tax: float
     present_value: float
 
 
 class SynergyResult(BaseModel):
     years: list[SynergyYearResult]
     total_after_tax_undiscounted: float
+    total_integration_cost_after_tax: float = 0.0
+    net_after_tax_undiscounted: float
     present_value: float
+
+
+class SynergyScenarioAssumptions(BaseModel):
+    """One named scenario's full input set, for comparing several synergy
+    cases (e.g. Conservative/Base/Aggressive) in a single agent run."""
+
+    name: str
+    cost_synergies_annual: float
+    revenue_synergies_annual: float
+    revenue_synergy_margin: float
+    ramp_schedule: list[float]
+    tax_rate: float
+    discount_rate: float
+    integration_costs: list[float] | None = None
+
+
+class SynergyScenarioResult(BaseModel):
+    name: str
+    result: SynergyResult
 
 
 class RiskItem(BaseModel):
@@ -217,6 +245,11 @@ class DealContext(BaseModel):
     synergy_result: SynergyResult | None = None
     synergy_notes: str | None = None
     synergy_provenance: str | None = None  # "ESTIMATED" once synergy_result is set
+    # Optional multi-scenario comparison, independent of synergy_assumptions above —
+    # both can be supplied in the same run; neither is required by the other.
+    synergy_scenarios: list[SynergyScenarioAssumptions] | None = None
+    synergy_scenario_results: list[SynergyScenarioResult] | None = None
+    synergy_scenario_provenance: str | None = None  # "ESTIMATED" once synergy_scenario_results is set
 
     # Risk agent — narrative grounded in deal-view facts/limitations, plus a
     # deterministic expected-loss score when risk_assumptions is supplied.

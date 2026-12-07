@@ -34,6 +34,7 @@ from app.services.agents.state import (
     RiskItem,
     StructuringAssumptions,
     SynergyAssumptions,
+    SynergyScenarioAssumptions,
 )
 from app.services.deals import DealNotFound
 from app.services.documents.retrieval import RetrievedChunk
@@ -277,6 +278,60 @@ def test_synergy_node_keeps_real_number_even_if_narrative_llm_fails():
     assert result["agent_trace"][0].status == "error"
     assert result["synergy_result"].present_value == pytest.approx(10 / 1.05)
     assert result["synergy_provenance"] == "ESTIMATED"
+
+
+def test_synergy_node_nets_integration_costs():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Integration costs eat into year-one synergies."
+    assumptions = SynergyAssumptions(
+        cost_synergies_annual=100, revenue_synergies_annual=50, revenue_synergy_margin=0.4,
+        ramp_schedule=[0.5, 1.0], tax_rate=0.25, discount_rate=0.10,
+        integration_costs=[40, 10],
+    )
+    state = _base_state(synergy_assumptions=assumptions)
+    result = synergy_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["synergy_result"].total_integration_cost_after_tax == pytest.approx(37.5)
+    assert result["synergy_result"].net_after_tax_undiscounted == pytest.approx(97.5)
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "integration costs" in prompt.lower()
+
+
+def test_synergy_node_runs_multiple_scenarios():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Base case looks healthiest; conservative is still positive."
+    scenarios = [
+        SynergyScenarioAssumptions(
+            name="Conservative", cost_synergies_annual=50, revenue_synergies_annual=0,
+            revenue_synergy_margin=0, ramp_schedule=[1.0], tax_rate=0.25, discount_rate=0.10,
+        ),
+        SynergyScenarioAssumptions(
+            name="Base", cost_synergies_annual=100, revenue_synergies_annual=50,
+            revenue_synergy_margin=0.4, ramp_schedule=[0.5, 1.0], tax_rate=0.25, discount_rate=0.10,
+        ),
+    ]
+    state = _base_state(synergy_scenarios=scenarios)
+    result = synergy_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["synergy_scenario_provenance"] == "ESTIMATED"
+    names = [r.name for r in result["synergy_scenario_results"]]
+    assert names == ["Conservative", "Base"]
+    assert result["synergy_scenario_results"][1].result.present_value == pytest.approx(40.909091 + 74.380165, rel=1e-5)
+    # No single synergy_assumptions given -> that field stays unset.
+    assert result.get("synergy_result") is None
+
+
+def test_synergy_node_bad_scenario_is_error():
+    scenarios = [
+        SynergyScenarioAssumptions(
+            name="Bad", cost_synergies_annual=-10, revenue_synergies_annual=0,
+            revenue_synergy_margin=0, ramp_schedule=[1.0], tax_rate=0.1, discount_rate=0.1,
+        ),
+    ]
+    state = _base_state(synergy_scenarios=scenarios)
+    result = synergy_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "error"
+    assert result.get("synergy_scenario_results") is None
 
 
 # --------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Merge } from "lucide-react";
-import type { DealSummary, SynergyAssumptions, SynergyResult } from "@/lib/api";
+import { Merge, Plus, Trash2 } from "lucide-react";
+import type { DealSummary, SynergyAssumptions, SynergyResult, SynergyScenarioAssumptions } from "@/lib/api";
 import { runAgents } from "@/lib/api";
 import { usePreferences } from "@/lib/preferences";
 import { useApi } from "@/lib/useApi";
@@ -17,7 +17,14 @@ const DEFAULTS: SynergyAssumptions = {
   ramp_schedule: [0.5, 0.8, 1.0],
   tax_rate: 0.25,
   discount_rate: 0.12,
+  integration_costs: [0, 0, 0],
 };
+
+const DEFAULT_SCENARIOS: SynergyScenarioAssumptions[] = [
+  { name: "Conservative", cost_synergies_annual: 30, revenue_synergies_annual: 15, revenue_synergy_margin: 0.3, ramp_schedule: [0.5, 1.0], tax_rate: 0.25, discount_rate: 0.12 },
+  { name: "Base", cost_synergies_annual: 50, revenue_synergies_annual: 30, revenue_synergy_margin: 0.3, ramp_schedule: [0.5, 0.8, 1.0], tax_rate: 0.25, discount_rate: 0.12 },
+  { name: "Aggressive", cost_synergies_annual: 80, revenue_synergies_annual: 50, revenue_synergy_margin: 0.35, ramp_schedule: [0.7, 1.0, 1.0], tax_rate: 0.25, discount_rate: 0.12 },
+];
 
 function NumberField({ label, value, onChange, step = 1, suffix }: { label: string; value: number; onChange: (v: number) => void; step?: number; suffix?: string }) {
   return (
@@ -37,9 +44,14 @@ function NumberField({ label, value, onChange, step = 1, suffix }: { label: stri
   );
 }
 
+function parseCommaList(value: string): number[] {
+  return value.split(",").map((s) => Number(s.trim())).filter((n) => !Number.isNaN(n));
+}
+
 function ResultTable({ result }: { result: SynergyResult }) {
   const { prefs } = usePreferences();
   const fmt = (n: number) => n.toLocaleString(prefs.numberStyle === "indian" ? "en-IN" : "en-US", { maximumFractionDigits: 1 });
+  const hasIntegrationCosts = result.years.some((y) => y.integration_cost_pretax > 0);
   return (
     <div className="overflow-x-auto rounded-md border border-rule">
       <table className="w-full text-sm">
@@ -49,6 +61,8 @@ function ResultTable({ result }: { result: SynergyResult }) {
             <th className="px-3 py-2 text-right font-medium">Ramp</th>
             <th className="px-3 py-2 text-right font-medium">Pretax</th>
             <th className="px-3 py-2 text-right font-medium">After-tax</th>
+            {hasIntegrationCosts && <th className="px-3 py-2 text-right font-medium">Integration (after-tax)</th>}
+            {hasIntegrationCosts && <th className="px-3 py-2 text-right font-medium">Net after-tax</th>}
             <th className="px-3 py-2 text-right font-medium">PV</th>
           </tr>
         </thead>
@@ -59,13 +73,15 @@ function ResultTable({ result }: { result: SynergyResult }) {
               <td className="num px-3 py-2 text-right">{(y.ramp_fraction * 100).toFixed(0)}%</td>
               <td className="num px-3 py-2 text-right">{fmt(y.pretax_synergies)}</td>
               <td className="num px-3 py-2 text-right">{fmt(y.after_tax_synergies)}</td>
+              {hasIntegrationCosts && <td className="num px-3 py-2 text-right text-danger">-{fmt(y.integration_cost_after_tax)}</td>}
+              {hasIntegrationCosts && <td className="num px-3 py-2 text-right">{fmt(y.net_after_tax)}</td>}
               <td className="num px-3 py-2 text-right font-medium text-ink">{fmt(y.present_value)}</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr className="border-t border-rule-strong bg-panel-sunk font-medium">
-            <td className="px-3 py-2" colSpan={4}>
+            <td className="px-3 py-2" colSpan={hasIntegrationCosts ? 6 : 4}>
               Total present value
             </td>
             <td className="num px-3 py-2 text-right text-ink">{fmt(result.present_value)}</td>
@@ -76,11 +92,40 @@ function ResultTable({ result }: { result: SynergyResult }) {
   );
 }
 
+function ScenarioTable({ scenarios }: { scenarios: { name: string; result: SynergyResult }[] }) {
+  const { prefs } = usePreferences();
+  const fmt = (n: number) => n.toLocaleString(prefs.numberStyle === "indian" ? "en-IN" : "en-US", { maximumFractionDigits: 1 });
+  return (
+    <div className="overflow-x-auto rounded-md border border-rule">
+      <table className="w-full text-sm">
+        <thead className="bg-panel-sunk text-ink-3">
+          <tr>
+            <th className="px-3 py-2 text-left font-medium">Scenario</th>
+            <th className="px-3 py-2 text-right font-medium">Total after-tax</th>
+            <th className="px-3 py-2 text-right font-medium">Present value</th>
+          </tr>
+        </thead>
+        <tbody>
+          {scenarios.map((s) => (
+            <tr key={s.name} className="border-t border-rule">
+              <td className="px-3 py-2 font-medium text-ink">{s.name}</td>
+              <td className="num px-3 py-2 text-right">{fmt(s.result.net_after_tax_undiscounted)}</td>
+              <td className="num px-3 py-2 text-right font-medium text-ink">{fmt(s.result.present_value)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function SynergiesPage() {
   const deals = useApi<DealSummary[]>("/api/v1/deals");
   const dealId = deals.status === "ready" ? deals.data[0]?.id : null;
 
   const [assumptions, setAssumptions] = useState<SynergyAssumptions>(DEFAULTS);
+  const [includeScenarios, setIncludeScenarios] = useState(false);
+  const [scenarios, setScenarios] = useState<SynergyScenarioAssumptions[]>(DEFAULT_SCENARIOS);
   const [result, setResult] = useState<Awaited<ReturnType<typeof runAgents>> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,12 +134,36 @@ export default function SynergiesPage() {
     setAssumptions((a) => ({ ...a, [key]: value }));
   }
 
+  function setScenarioField<K extends keyof SynergyScenarioAssumptions>(index: number, key: K, value: SynergyScenarioAssumptions[K]) {
+    setScenarios((list) => list.map((s, i) => (i === index ? { ...s, [key]: value } : s)));
+  }
+
+  function addScenario() {
+    setScenarios((list) => [
+      ...list,
+      { name: `Scenario ${list.length + 1}`, cost_synergies_annual: 0, revenue_synergies_annual: 0, revenue_synergy_margin: 0, ramp_schedule: [1.0], tax_rate: 0.25, discount_rate: 0.12 },
+    ]);
+  }
+
+  function removeScenario(index: number) {
+    setScenarios((list) => list.filter((_, i) => i !== index));
+  }
+
   async function run() {
     if (!dealId) return;
     setLoading(true);
     setError(null);
     try {
-      const r = await runAgents({ deal_id: dealId, synergy_assumptions: assumptions });
+      const hasIntegrationCosts = (assumptions.integration_costs ?? []).some((c) => c > 0);
+      const cleanedAssumptions: SynergyAssumptions = {
+        ...assumptions,
+        integration_costs: hasIntegrationCosts ? assumptions.integration_costs : null,
+      };
+      const r = await runAgents({
+        deal_id: dealId,
+        synergy_assumptions: cleanedAssumptions,
+        synergy_scenarios: includeScenarios && scenarios.length > 0 ? scenarios : undefined,
+      });
       setResult(r);
     } catch (e) {
       setError((e as Error).message);
@@ -128,12 +197,15 @@ export default function SynergiesPage() {
           <span className="text-ink-2">Ramp schedule (comma-separated fractions per year)</span>
           <input
             value={assumptions.ramp_schedule.join(", ")}
-            onChange={(e) =>
-              setField(
-                "ramp_schedule",
-                e.target.value.split(",").map((s) => Number(s.trim())).filter((n) => !Number.isNaN(n))
-              )
-            }
+            onChange={(e) => setField("ramp_schedule", parseCommaList(e.target.value))}
+            className="num mt-1 w-full rounded border border-rule-strong bg-panel-sunk px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          />
+        </label>
+        <label className="block text-sm sm:col-span-2">
+          <span className="text-ink-2">Integration costs per year (optional, comma-separated, same length as ramp)</span>
+          <input
+            value={(assumptions.integration_costs ?? []).join(", ")}
+            onChange={(e) => setField("integration_costs", parseCommaList(e.target.value))}
             className="num mt-1 w-full rounded border border-rule-strong bg-panel-sunk px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
           />
         </label>
@@ -149,6 +221,62 @@ export default function SynergiesPage() {
         </div>
       </div>
 
+      <div className="rounded-md border border-rule bg-panel p-4">
+        <label className="flex items-center gap-2 text-sm font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={includeScenarios}
+            onChange={(e) => setIncludeScenarios(e.target.checked)}
+            className="h-4 w-4 rounded border-rule-strong"
+          />
+          Also compare named scenarios
+        </label>
+        {includeScenarios && (
+          <div className="mt-3 space-y-3">
+            {scenarios.map((s, i) => (
+              <div key={i} className="grid gap-2 rounded border border-rule-strong bg-panel-sunk p-3 sm:grid-cols-[1.2fr_1fr_1fr_1fr_1fr_auto]">
+                <label className="block text-sm">
+                  <span className="text-ink-2">Name</span>
+                  <input
+                    value={s.name}
+                    onChange={(e) => setScenarioField(i, "name", e.target.value)}
+                    className="mt-1 w-full rounded border border-rule-strong bg-panel px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  />
+                </label>
+                <NumberField label="Cost synergies" value={s.cost_synergies_annual} onChange={(v) => setScenarioField(i, "cost_synergies_annual", v)} />
+                <NumberField label="Revenue synergies" value={s.revenue_synergies_annual} onChange={(v) => setScenarioField(i, "revenue_synergies_annual", v)} />
+                <NumberField label="Margin" value={s.revenue_synergy_margin} onChange={(v) => setScenarioField(i, "revenue_synergy_margin", v)} step={0.05} />
+                <label className="block text-sm">
+                  <span className="text-ink-2">Ramp</span>
+                  <input
+                    value={s.ramp_schedule.join(", ")}
+                    onChange={(e) => setScenarioField(i, "ramp_schedule", parseCommaList(e.target.value))}
+                    className="num mt-1 w-full rounded border border-rule-strong bg-panel px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  />
+                </label>
+                <div className="flex items-end justify-end">
+                  <button
+                    type="button"
+                    onClick={() => removeScenario(i)}
+                    aria-label={`Remove ${s.name || "scenario"}`}
+                    className="rounded p-2 text-ink-3 hover:bg-panel hover:text-ink"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden />
+                  </button>
+                </div>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={addScenario}
+              className="flex items-center gap-1.5 rounded border border-rule-strong px-3 py-1.5 text-sm text-ink-2 hover:bg-panel-sunk"
+            >
+              <Plus className="h-4 w-4" aria-hidden /> Add scenario
+            </button>
+          </div>
+        )}
+      </div>
+
       {deals.status === "loading" && <Loading label="Loading deal" />}
       {deals.status === "error" && <ErrorState message={deals.error} onRetry={deals.retry} />}
       {loading && <Loading label="Computing" />}
@@ -162,10 +290,20 @@ export default function SynergiesPage() {
           </div>
           <ResultTable result={result.synergy_result} />
           {result.synergy_notes && <p className="rounded-md border border-rule bg-panel p-3 text-sm text-ink">{result.synergy_notes}</p>}
-          <AgentTrace trace={result.agent_trace} />
         </div>
       )}
-      {!loading && !error && result && !result.synergy_result && <AgentTrace trace={result.agent_trace} />}
+
+      {!loading && !error && result?.synergy_scenario_results && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[15px] font-semibold text-ink-2">Scenario comparison</h2>
+            {result.synergy_scenario_provenance && <ProvenanceBadge value={result.synergy_scenario_provenance} />}
+          </div>
+          <ScenarioTable scenarios={result.synergy_scenario_results} />
+        </div>
+      )}
+
+      {!loading && !error && result && <AgentTrace trace={result.agent_trace} />}
       {!loading && !error && !result && (
         <Empty title="No synergy calculation run yet">Set the assumptions above and compute the present value.</Empty>
       )}

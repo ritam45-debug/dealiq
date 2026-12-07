@@ -38,6 +38,7 @@ from app.services.agents.state import (
     ScoredRiskResult,
     StructuringResult,
     SynergyResult,
+    SynergyScenarioResult,
     SynergyYearResult,
 )
 from app.services.deals import DealNotFound, build_deal_view
@@ -47,7 +48,7 @@ from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnava
 from app.services.finance.accretion_dilution import compute_accretion_dilution
 from app.services.finance.pro_forma import compute_payback_period, compute_pro_forma_balance_sheet, compute_roic
 from app.services.finance.risk_scoring import RiskItemInput, compute_risk_score
-from app.services.finance.synergies import compute_synergy_pv
+from app.services.finance.synergies import SynergyScenario, compute_synergy_pv, compute_synergy_scenarios
 
 FINANCIAL_ANALYST_SYSTEM_PROMPT = (
     "You are the Financial Analyst agent. You are given a list of already-computed, deterministic "
@@ -265,60 +266,100 @@ def company_intelligence_node(state: DealContext, llm: LLMClient | None = None) 
         return {"agent_trace": state.agent_trace + [_record("company_intelligence", "error", started, str(e))]}
 
 
+def _to_synergy_result(pv) -> SynergyResult:
+    return SynergyResult(
+        years=[
+            SynergyYearResult(
+                year=y.year,
+                ramp_fraction=y.ramp_fraction,
+                pretax_synergies=y.pretax_synergies,
+                after_tax_synergies=y.after_tax_synergies,
+                integration_cost_pretax=y.integration_cost_pretax,
+                integration_cost_after_tax=y.integration_cost_after_tax,
+                net_after_tax=y.net_after_tax,
+                present_value=y.present_value,
+            )
+            for y in pv.years
+        ],
+        total_after_tax_undiscounted=pv.total_after_tax_undiscounted,
+        total_integration_cost_after_tax=pv.total_integration_cost_after_tax,
+        net_after_tax_undiscounted=pv.net_after_tax_undiscounted,
+        present_value=pv.present_value,
+    )
+
+
 def synergy_node(state: DealContext, llm: LLMClient | None = None) -> dict:
     started = _now()
-    if state.synergy_assumptions is None:
-        return {"agent_trace": state.agent_trace + [_record("synergy", "not_implemented", started, "No synergy_assumptions supplied on this run.")]}
+    if state.synergy_assumptions is None and not state.synergy_scenarios:
+        return {"agent_trace": state.agent_trace + [_record("synergy", "not_implemented", started, "No synergy_assumptions or synergy_scenarios supplied on this run.")]}
 
+    update: dict = {}
     try:
         a = state.synergy_assumptions
-        pv = compute_synergy_pv(
-            cost_synergies_annual=a.cost_synergies_annual,
-            revenue_synergies_annual=a.revenue_synergies_annual,
-            revenue_synergy_margin=a.revenue_synergy_margin,
-            ramp_schedule=a.ramp_schedule,
-            tax_rate=a.tax_rate,
-            discount_rate=a.discount_rate,
-        )
-        result = SynergyResult(
-            years=[
-                SynergyYearResult(year=y.year, ramp_fraction=y.ramp_fraction, pretax_synergies=y.pretax_synergies, after_tax_synergies=y.after_tax_synergies, present_value=y.present_value)
-                for y in pv.years
-            ],
-            total_after_tax_undiscounted=pv.total_after_tax_undiscounted,
-            present_value=pv.present_value,
-        )
+        pv = None
+        if a is not None:
+            pv = compute_synergy_pv(
+                cost_synergies_annual=a.cost_synergies_annual,
+                revenue_synergies_annual=a.revenue_synergies_annual,
+                revenue_synergy_margin=a.revenue_synergy_margin,
+                ramp_schedule=a.ramp_schedule,
+                tax_rate=a.tax_rate,
+                discount_rate=a.discount_rate,
+                integration_costs=a.integration_costs,
+            )
+            update["synergy_result"] = _to_synergy_result(pv)
+            update["synergy_provenance"] = "ESTIMATED"
+
+        scenario_results = None
+        if state.synergy_scenarios:
+            scenario_results = compute_synergy_scenarios(
+                [
+                    SynergyScenario(
+                        name=s.name,
+                        cost_synergies_annual=s.cost_synergies_annual,
+                        revenue_synergies_annual=s.revenue_synergies_annual,
+                        revenue_synergy_margin=s.revenue_synergy_margin,
+                        ramp_schedule=s.ramp_schedule,
+                        tax_rate=s.tax_rate,
+                        discount_rate=s.discount_rate,
+                        integration_costs=s.integration_costs,
+                    )
+                    for s in state.synergy_scenarios
+                ]
+            )
+            update["synergy_scenario_results"] = [
+                SynergyScenarioResult(name=r.name, result=_to_synergy_result(r.result)) for r in scenario_results
+            ]
+            update["synergy_scenario_provenance"] = "ESTIMATED"
+
         llm = llm or get_llm_client()
-        facts = (
-            f"Assumptions: cost synergies {a.cost_synergies_annual}/yr, revenue synergies {a.revenue_synergies_annual}/yr "
-            f"at {a.revenue_synergy_margin:.0%} margin, ramp {a.ramp_schedule}, tax {a.tax_rate:.0%}, discount rate {a.discount_rate:.0%}.\n"
-            f"Result: total after-tax undiscounted = {pv.total_after_tax_undiscounted:.2f}, present value = {pv.present_value:.2f}."
-        )
+        fact_lines = []
+        if pv is not None:
+            fact_lines.append(
+                f"Assumptions: cost synergies {a.cost_synergies_annual}/yr, revenue synergies {a.revenue_synergies_annual}/yr "
+                f"at {a.revenue_synergy_margin:.0%} margin, ramp {a.ramp_schedule}, tax {a.tax_rate:.0%}, discount rate {a.discount_rate:.0%}"
+                + (f", integration costs {a.integration_costs}" if a.integration_costs else "")
+                + f".\nResult: total after-tax undiscounted = {pv.total_after_tax_undiscounted:.2f}, "
+                f"net of integration costs = {pv.net_after_tax_undiscounted:.2f}, present value = {pv.present_value:.2f}."
+            )
+        if scenario_results is not None:
+            fact_lines.append(
+                "Scenario comparison:\n"
+                + "\n".join(f"- {r.name}: present value = {r.result.present_value:.2f}" for r in scenario_results)
+            )
+        facts = "\n\n".join(fact_lines)
         notes = llm.complete(SYNERGY_SYSTEM_PROMPT, facts)
-        return {
-            "synergy_result": result,
-            "synergy_notes": notes,
-            "synergy_provenance": "ESTIMATED",
-            "agent_trace": state.agent_trace + [_record("synergy", "ok", started)],
-        }
+        update["synergy_notes"] = notes
+        update["agent_trace"] = state.agent_trace + [_record("synergy", "ok", started)]
+        return update
     except ValueError as e:
         return {"agent_trace": state.agent_trace + [_record("synergy", "error", started, str(e))]}
     except (LLMUnavailable, LLMCallFailed) as e:
-        # The deterministic number is still real even if the narrative failed —
-        # keep it, but mark the trace as an error so the caller knows the
+        # The deterministic number(s) are still real even if the narrative failed —
+        # keep them, but mark the trace as an error so the caller knows the
         # narrative step didn't complete.
-        return {
-            "synergy_result": SynergyResult(
-                years=[
-                    SynergyYearResult(year=y.year, ramp_fraction=y.ramp_fraction, pretax_synergies=y.pretax_synergies, after_tax_synergies=y.after_tax_synergies, present_value=y.present_value)
-                    for y in pv.years
-                ],
-                total_after_tax_undiscounted=pv.total_after_tax_undiscounted,
-                present_value=pv.present_value,
-            ) if "pv" in locals() else None,
-            "synergy_provenance": "ESTIMATED" if "pv" in locals() else None,
-            "agent_trace": state.agent_trace + [_record("synergy", "error", started, str(e))],
-        }
+        update["agent_trace"] = state.agent_trace + [_record("synergy", "error", started, str(e))]
+        return update
 
 
 def risk_node(state: DealContext, llm: LLMClient | None = None) -> dict:

@@ -267,6 +267,7 @@ export interface SynergyAssumptions {
   ramp_schedule: number[]; // fraction of run-rate per year
   tax_rate: number; // decimal
   discount_rate: number; // decimal
+  integration_costs?: number[] | null; // same length as ramp_schedule, 0 where none
 }
 
 export interface SynergyYearResult {
@@ -274,13 +275,34 @@ export interface SynergyYearResult {
   ramp_fraction: number;
   pretax_synergies: number;
   after_tax_synergies: number;
+  integration_cost_pretax: number;
+  integration_cost_after_tax: number;
+  net_after_tax: number;
   present_value: number;
 }
 
 export interface SynergyResult {
   years: SynergyYearResult[];
   total_after_tax_undiscounted: number;
+  total_integration_cost_after_tax: number;
+  net_after_tax_undiscounted: number;
   present_value: number;
+}
+
+export interface SynergyScenarioAssumptions {
+  name: string;
+  cost_synergies_annual: number;
+  revenue_synergies_annual: number;
+  revenue_synergy_margin: number;
+  ramp_schedule: number[];
+  tax_rate: number;
+  discount_rate: number;
+  integration_costs?: number[] | null;
+}
+
+export interface SynergyScenarioResult {
+  name: string;
+  result: SynergyResult;
 }
 
 export interface ProFormaAssumptions {
@@ -375,6 +397,8 @@ export interface AgentRunResult {
   synergy_result: SynergyResult | null;
   synergy_notes: string | null;
   synergy_provenance: ProvenanceClass | null;
+  synergy_scenario_results: SynergyScenarioResult[] | null;
+  synergy_scenario_provenance: ProvenanceClass | null;
   risk_score: RiskScoreResult | null;
   risk_score_provenance: ProvenanceClass | null;
   risk_notes: string | null;
@@ -396,6 +420,7 @@ export async function runAgents(
     as_of?: string;
     qa_question?: string;
     synergy_assumptions?: SynergyAssumptions;
+    synergy_scenarios?: SynergyScenarioAssumptions[];
     risk_assumptions?: RiskAssumptions;
     structuring_assumptions?: StructuringAssumptions;
   },

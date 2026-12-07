@@ -266,3 +266,54 @@ def test_agents_run_with_risk_assumptions_computes_real_score(monkeypatch):
     assert data["risk_score_provenance"] == "CALCULATED"
     assert data["risk_score"]["total_expected_loss"] == pytest.approx(300.0)
     assert data["risk_score"]["overall_severity"] == "critical"
+
+
+def test_agents_run_with_synergy_scenarios_and_integration_costs(monkeypatch):
+    from app.services.agents import graph as agent_graph
+
+    class _FakeLLM:
+        def complete(self, system_prompt, user_prompt):
+            return "narrative"
+
+    monkeypatch.setattr(agent_graph, "get_llm_client", lambda: _FakeLLM())
+
+    body = {
+        "deal_id": "tcpl-capital-foods-2024",
+        "synergy_assumptions": {
+            "cost_synergies_annual": 100,
+            "revenue_synergies_annual": 50,
+            "revenue_synergy_margin": 0.4,
+            "ramp_schedule": [0.5, 1.0],
+            "tax_rate": 0.25,
+            "discount_rate": 0.10,
+            "integration_costs": [40, 10],
+        },
+        "synergy_scenarios": [
+            {
+                "name": "Conservative",
+                "cost_synergies_annual": 50,
+                "revenue_synergies_annual": 0,
+                "revenue_synergy_margin": 0,
+                "ramp_schedule": [1.0],
+                "tax_rate": 0.25,
+                "discount_rate": 0.10,
+            },
+            {
+                "name": "Base",
+                "cost_synergies_annual": 100,
+                "revenue_synergies_annual": 50,
+                "revenue_synergy_margin": 0.4,
+                "ramp_schedule": [0.5, 1.0],
+                "tax_rate": 0.25,
+                "discount_rate": 0.10,
+            },
+        ],
+    }
+    r = client.post("/api/v1/agents/run", json=body)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["synergy_provenance"] == "ESTIMATED"
+    assert data["synergy_result"]["total_integration_cost_after_tax"] == pytest.approx(37.5)
+    assert data["synergy_result"]["net_after_tax_undiscounted"] == pytest.approx(97.5)
+    assert data["synergy_scenario_provenance"] == "ESTIMATED"
+    assert [s["name"] for s in data["synergy_scenario_results"]] == ["Conservative", "Base"]
