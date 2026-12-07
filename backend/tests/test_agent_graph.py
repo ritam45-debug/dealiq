@@ -16,14 +16,24 @@ from app.services.agents.graph import (
     build_deal_graph,
     company_intelligence_node,
     devils_advocate_node,
+    financial_analyst_node,
     investment_committee_node,
     research_node,
     risk_node,
     structuring_node,
     synergy_node,
+    valuation_node,
 )
 from app.services.agents.llm import LLMCallFailed, LLMUnavailable
-from app.services.agents.state import AGENT_NAMES, Citation, DealContext, StructuringAssumptions, SynergyAssumptions
+from app.services.agents.state import (
+    AGENT_NAMES,
+    Citation,
+    DealContext,
+    RiskAssumptions,
+    RiskItem,
+    StructuringAssumptions,
+    SynergyAssumptions,
+)
 from app.services.deals import DealNotFound
 from app.services.documents.retrieval import RetrievedChunk
 from app.services.documents.storage import DocumentsUnavailable
@@ -172,12 +182,14 @@ def test_build_deal_graph_runs_end_to_end_with_mocked_llm(monkeypatch):
     trace_agents = [r.agent for r in result["agent_trace"]]
     assert trace_agents == AGENT_NAMES
 
-    # financial_analyst/valuation remain honest stubs — no fabricated narrative.
-    assert result.get("financial_analyst_notes") is None
-    assert result.get("valuation_notes") is None
+    # financial_analyst/valuation now narrate real (possibly empty) CalculatedMetric data.
+    assert result.get("financial_analyst_notes") == "mocked output"
+    assert result.get("financial_analyst_provenance") == "AI_GENERATED"
+    assert result.get("valuation_notes") == "mocked output"
+    assert result.get("valuation_provenance") == "AI_GENERATED"
     statuses = {r.agent: r.status for r in result["agent_trace"]}
-    assert statuses["financial_analyst"] == "not_implemented"
-    assert statuses["valuation"] == "not_implemented"
+    assert statuses["financial_analyst"] == "ok"
+    assert statuses["valuation"] == "ok"
 
     # synergy/structuring need assumptions this run didn't supply — honest "not_implemented".
     assert statuses["synergy"] == "not_implemented"
@@ -267,6 +279,51 @@ def test_synergy_node_keeps_real_number_even_if_narrative_llm_fails():
 
 
 # --------------------------------------------------------------------------
+# financial_analyst_node / valuation_node
+# --------------------------------------------------------------------------
+
+
+def test_financial_analyst_node_narrates_real_calculated_metrics():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "EV/Revenue sits in a normal range for the sector."
+    state = _base_state()
+    result = financial_analyst_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["financial_analyst_notes"] == mock_llm.complete.return_value
+    assert result["financial_analyst_provenance"] == "AI_GENERATED"
+    prompt = mock_llm.complete.call_args.args[1]
+    # Either real calculated metrics were fed in, or the node said plainly there were none —
+    # never silence, and never a number it wasn't given.
+    assert "Calculated metrics" in prompt or "No calculated financial metrics are available" in prompt
+
+
+def test_financial_analyst_node_unknown_deal_records_error():
+    state = _base_state(deal_id="does-not-exist")
+    result = financial_analyst_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "error"
+    assert result.get("financial_analyst_notes") is None
+
+
+def test_valuation_node_names_unwired_methods_rather_than_estimating():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "A reference multiple exists; DCF and CCA are not yet usable."
+    state = _base_state()
+    result = valuation_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["valuation_notes"] == mock_llm.complete.return_value
+    assert result["valuation_provenance"] == "AI_GENERATED"
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "DCF" in prompt and "Comparable Companies" in prompt
+
+
+def test_valuation_node_unknown_deal_records_error():
+    state = _base_state(deal_id="does-not-exist")
+    result = valuation_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "error"
+    assert result.get("valuation_notes") is None
+
+
+# --------------------------------------------------------------------------
 # risk_node
 # --------------------------------------------------------------------------
 
@@ -288,6 +345,52 @@ def test_risk_node_unknown_deal_records_error():
     state = _base_state(deal_id="does-not-exist")
     result = risk_node(state, llm=MagicMock())
     assert result["agent_trace"][0].status == "error"
+    assert result.get("risk_notes") is None
+
+
+def test_risk_node_computes_real_expected_loss_score():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Integration risk dominates the exposure here."
+    assumptions = RiskAssumptions(
+        deal_value=1000,
+        items=[
+            RiskItem(name="Regulatory delay", category="Regulatory", probability=0.2, impact_amount=1000),
+            RiskItem(name="Integration failure", category="Operational", probability=0.5, impact_amount=200, mitigation="100-day plan"),
+        ],
+    )
+    state = _base_state(risk_assumptions=assumptions)
+    result = risk_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["risk_score_provenance"] == "CALCULATED"
+    assert result["risk_score"].total_expected_loss == pytest.approx(300.0)
+    assert result["risk_score"].overall_severity == "critical"
+    assert result["risk_score"].risks[0].name == "Regulatory delay"
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "expected loss" in prompt.lower()
+
+
+def test_risk_node_bad_risk_assumptions_is_error():
+    assumptions = RiskAssumptions(
+        deal_value=1000,
+        items=[RiskItem(name="x", category="Other", probability=1.5, impact_amount=10)],
+    )
+    state = _base_state(risk_assumptions=assumptions)
+    result = risk_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "error"
+    assert result.get("risk_score") is None
+
+
+def test_risk_node_llm_failure_keeps_real_score():
+    mock_llm = MagicMock()
+    mock_llm.complete.side_effect = LLMCallFailed("boom")
+    assumptions = RiskAssumptions(
+        deal_value=1000,
+        items=[RiskItem(name="x", category="Other", probability=0.5, impact_amount=100)],
+    )
+    state = _base_state(risk_assumptions=assumptions)
+    result = risk_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "error"
+    assert result["risk_score"].total_expected_loss == pytest.approx(50.0)
     assert result.get("risk_notes") is None
 
 

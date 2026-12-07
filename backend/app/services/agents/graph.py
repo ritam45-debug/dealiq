@@ -29,13 +29,40 @@ from langgraph.graph import END, StateGraph
 
 from app.repositories.seed_store import get_store
 from app.services.agents.llm import LLMCallFailed, LLMClient, LLMUnavailable, get_llm_client
-from app.services.agents.state import AGENT_NAMES, AgentRunRecord, Citation, DealContext, StructuringResult, SynergyResult, SynergyYearResult
+from app.services.agents.state import (
+    AGENT_NAMES,
+    AgentRunRecord,
+    Citation,
+    DealContext,
+    RiskScoreResult,
+    ScoredRiskResult,
+    StructuringResult,
+    SynergyResult,
+    SynergyYearResult,
+)
 from app.services.deals import DealNotFound, build_deal_view
 from app.services.documents.retrieval import RetrievedChunk, search_similar_chunks
 from app.services.documents.storage import DocumentsUnavailable
 from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnavailable
 from app.services.finance.accretion_dilution import compute_accretion_dilution
+from app.services.finance.risk_scoring import RiskItemInput, compute_risk_score
 from app.services.finance.synergies import compute_synergy_pv
+
+FINANCIAL_ANALYST_SYSTEM_PROMPT = (
+    "You are the Financial Analyst agent. You are given a list of already-computed, deterministic "
+    "financial metrics (each with its formula) for a deal. Write a 2-4 sentence plain-language "
+    "summary of what they show. State every number exactly as given — never recompute, round "
+    "differently, or state a metric you were not given. If the list is empty, say plainly that no "
+    "calculated metrics are available yet rather than describing the company from general knowledge."
+)
+
+VALUATION_SYSTEM_PROMPT = (
+    "You are the Valuation agent. You are given whatever reference valuation multiple(s) are "
+    "already computed for a deal, plus which valuation methods are built but not yet wired to "
+    "real inputs for this deal. Write a 2-4 sentence plain-language summary. State every number "
+    "exactly as given — never invent a DCF or comparable-companies value that wasn't given to you, "
+    "and say plainly when a method isn't usable yet rather than estimating a placeholder for it."
+)
 
 RESEARCH_SYSTEM_PROMPT = (
     "You are the Research agent in an M&A deal-intelligence platform. You write a short, "
@@ -115,6 +142,68 @@ def _stub_node(agent_name: str):
         return {"agent_trace": state.agent_trace + [_record(agent_name, "not_implemented", started, "Not implemented in this phase — see docs/ARCHITECTURE.md §5.")]}
 
     return node
+
+
+def financial_analyst_node(state: DealContext, llm: LLMClient | None = None) -> dict:
+    """Narrates the deterministic CalculatedMetric list build_deal_view()
+    already produces (app/services/deals.py — EV/Revenue, YoY growth,
+    EBITDA margin, all CALCULATED from stored observations). Never
+    recomputes anything itself; if the deal has no calculated metrics yet,
+    says so rather than inventing one."""
+    started = _now()
+    try:
+        llm = llm or get_llm_client()
+        store = get_store()
+        view = build_deal_view(store, state.deal_id, as_of=state.as_of)
+        if not view.calculated:
+            facts = "No calculated financial metrics are available for this deal as of this date."
+        else:
+            facts = "Calculated metrics:\n" + "\n".join(f"- {m.label}: {m.value} {m.unit} ({m.formula})" for m in view.calculated)
+        notes = llm.complete(FINANCIAL_ANALYST_SYSTEM_PROMPT, facts)
+        return {
+            "financial_analyst_notes": notes,
+            "financial_analyst_provenance": "AI_GENERATED",
+            "agent_trace": state.agent_trace + [_record("financial_analyst", "ok", started)],
+        }
+    except DealNotFound as e:
+        return {"agent_trace": state.agent_trace + [_record("financial_analyst", "error", started, str(e))]}
+    except (LLMUnavailable, LLMCallFailed) as e:
+        return {"agent_trace": state.agent_trace + [_record("financial_analyst", "error", started, str(e))]}
+
+
+def valuation_node(state: DealContext, llm: LLMClient | None = None) -> dict:
+    """Narrates whatever reference valuation multiple build_deal_view()
+    already computes (currently EV/Revenue trailing), and names which
+    deterministic valuation engines (DCF, CCA, precedent transactions —
+    app/services/finance/{dcf,comps}.py) exist but aren't wired to real
+    inputs for this deal yet, rather than estimating a number for them."""
+    started = _now()
+    try:
+        llm = llm or get_llm_client()
+        store = get_store()
+        view = build_deal_view(store, state.deal_id, as_of=state.as_of)
+        ev_multiples = [m for m in view.calculated if m.metric == "ev_to_revenue_trailing"]
+        parts = []
+        if ev_multiples:
+            parts.append("Reference multiple(s):\n" + "\n".join(f"- {m.label}: {m.value}{m.unit} ({m.formula})" for m in ev_multiples))
+        else:
+            parts.append("No reference valuation multiple is available for this deal yet.")
+        parts.append(
+            "Methods built but not wired to real inputs for this deal: DCF (needs a WACC build-up and "
+            "FCFF forecast — these are analyst assumptions, not stored facts), Comparable Companies "
+            "(needs peer market enterprise values, which aren't loaded), a multi-deal precedent set "
+            "(only this one transaction is loaded)."
+        )
+        notes = llm.complete(VALUATION_SYSTEM_PROMPT, "\n\n".join(parts))
+        return {
+            "valuation_notes": notes,
+            "valuation_provenance": "AI_GENERATED",
+            "agent_trace": state.agent_trace + [_record("valuation", "ok", started)],
+        }
+    except DealNotFound as e:
+        return {"agent_trace": state.agent_trace + [_record("valuation", "error", started, str(e))]}
+    except (LLMUnavailable, LLMCallFailed) as e:
+        return {"agent_trace": state.agent_trace + [_record("valuation", "error", started, str(e))]}
 
 
 def research_node(state: DealContext, llm: LLMClient | None = None) -> dict:
@@ -233,6 +322,50 @@ def synergy_node(state: DealContext, llm: LLMClient | None = None) -> dict:
 
 def risk_node(state: DealContext, llm: LLMClient | None = None) -> dict:
     started = _now()
+    update: dict = {}
+
+    # Deterministic expected-loss scoring runs first and independently of the
+    # LLM narrative: probability x impact is arithmetic, not something an LLM
+    # should be estimating in prose (app/services/finance/risk_scoring.py).
+    if state.risk_assumptions is not None:
+        try:
+            a = state.risk_assumptions
+            scored = compute_risk_score(
+                [
+                    RiskItemInput(
+                        name=item.name,
+                        category=item.category,
+                        probability=item.probability,
+                        impact_amount=item.impact_amount,
+                        mitigation=item.mitigation,
+                    )
+                    for item in a.items
+                ],
+                deal_value=a.deal_value,
+            )
+            update["risk_score"] = RiskScoreResult(
+                risks=[
+                    ScoredRiskResult(
+                        name=r.name,
+                        category=r.category,
+                        probability=r.probability,
+                        impact_amount=r.impact_amount,
+                        expected_loss=r.expected_loss,
+                        exposure_pct=r.exposure_pct,
+                        severity=r.severity,
+                        mitigation=r.mitigation,
+                    )
+                    for r in scored.risks
+                ],
+                total_expected_loss=scored.total_expected_loss,
+                total_exposure_pct=scored.total_exposure_pct,
+                overall_severity=scored.overall_severity,
+            )
+            update["risk_score_provenance"] = "CALCULATED"
+        except ValueError as e:
+            update["agent_trace"] = state.agent_trace + [_record("risk", "error", started, f"risk_assumptions invalid: {e}")]
+            return update
+
     try:
         llm = llm or get_llm_client()
         store = get_store()
@@ -245,21 +378,40 @@ def risk_node(state: DealContext, llm: LLMClient | None = None) -> dict:
         ]
         if state.research_brief:
             parts.append(f"Research agent's brief: {state.research_brief}")
+        if state.financial_analyst_notes:
+            parts.append(f"Financial Analyst agent's notes: {state.financial_analyst_notes}")
+        if state.valuation_notes:
+            parts.append(f"Valuation agent's notes: {state.valuation_notes}")
         if state.synergy_notes:
             parts.append(f"Synergy agent's notes: {state.synergy_notes}")
         if state.structuring_notes:
             parts.append(f"Structuring agent's notes: {state.structuring_notes}")
+        if "risk_score" in update:
+            rs = update["risk_score"]
+            parts.append(
+                "Computed risk score (deterministic, probability x impact; do not "
+                "recompute or restate different numbers):\n"
+                + "\n".join(
+                    f"- {r.name} ({r.category}): probability {r.probability:.0%}, "
+                    f"impact {r.impact_amount}, expected loss {r.expected_loss:.2f} "
+                    f"({r.exposure_pct:.1%} of deal value, severity {r.severity})"
+                    for r in rs.risks
+                )
+                + f"\nTotal expected loss: {rs.total_expected_loss:.2f} "
+                f"({rs.total_exposure_pct:.1%} of deal value, overall severity {rs.overall_severity})"
+            )
         facts = "\n\n".join(parts)
         notes = llm.complete(RISK_SYSTEM_PROMPT, facts)
-        return {
-            "risk_notes": notes,
-            "risk_provenance": "AI_GENERATED",
-            "agent_trace": state.agent_trace + [_record("risk", "ok", started)],
-        }
+        update["risk_notes"] = notes
+        update["risk_provenance"] = "AI_GENERATED"
+        update["agent_trace"] = state.agent_trace + [_record("risk", "ok", started)]
+        return update
     except DealNotFound as e:
-        return {"agent_trace": state.agent_trace + [_record("risk", "error", started, str(e))]}
+        update["agent_trace"] = state.agent_trace + [_record("risk", "error", started, str(e))]
+        return update
     except (LLMUnavailable, LLMCallFailed) as e:
-        return {"agent_trace": state.agent_trace + [_record("risk", "error", started, str(e))]}
+        update["agent_trace"] = state.agent_trace + [_record("risk", "error", started, str(e))]
+        return update
 
 
 def structuring_node(state: DealContext, llm: LLMClient | None = None) -> dict:
@@ -324,6 +476,10 @@ def devils_advocate_node(state: DealContext, llm: LLMClient | None = None) -> di
     parts = []
     if state.research_brief:
         parts.append(f"Research brief: {state.research_brief}")
+    if state.financial_analyst_notes:
+        parts.append(f"Financial Analyst notes: {state.financial_analyst_notes}")
+    if state.valuation_notes:
+        parts.append(f"Valuation notes: {state.valuation_notes}")
     if state.synergy_notes:
         parts.append(f"Synergy notes: {state.synergy_notes}")
     if state.risk_notes:
@@ -351,6 +507,8 @@ def investment_committee_node(state: DealContext, llm: LLMClient | None = None) 
     missing = []
     for label, value in [
         ("Research", state.research_brief),
+        ("Financial Analyst", state.financial_analyst_notes),
+        ("Valuation", state.valuation_notes),
         ("Synergy", state.synergy_notes),
         ("Risk", state.risk_notes),
         ("Structuring", state.structuring_notes),
@@ -366,6 +524,10 @@ def investment_committee_node(state: DealContext, llm: LLMClient | None = None) 
         parts = [f"Available agent output: {', '.join(available)}.", f"Missing (not run this time): {', '.join(missing) if missing else 'none'}."]
         if state.research_brief:
             parts.append(f"Research: {state.research_brief}")
+        if state.financial_analyst_notes:
+            parts.append(f"Financial Analyst: {state.financial_analyst_notes}")
+        if state.valuation_notes:
+            parts.append(f"Valuation: {state.valuation_notes}")
         if state.synergy_notes:
             parts.append(f"Synergy: {state.synergy_notes}")
         if state.risk_notes:
@@ -378,6 +540,10 @@ def investment_committee_node(state: DealContext, llm: LLMClient | None = None) 
         return {
             "investment_committee_recommendation": recommendation,
             "investment_committee_provenance": "AI_GENERATED",
+            # Non-negotiable per docs/ARCHITECTURE.md §5: an AI_GENERATED
+            # recommendation is never the final word — it always requires a
+            # human reviewer's sign-off before it can drive a real decision.
+            "requires_human_review": True,
             "agent_trace": state.agent_trace + [_record("investment_committee", "ok", started)],
         }
     except (LLMUnavailable, LLMCallFailed) as e:
@@ -394,8 +560,8 @@ def build_deal_graph():
     graph.add_node("origination", _stub_node("origination"))
     graph.add_node("research", research_node)
     graph.add_node("company_intelligence", company_intelligence_node)
-    graph.add_node("financial_analyst", _stub_node("financial_analyst"))
-    graph.add_node("valuation", _stub_node("valuation"))
+    graph.add_node("financial_analyst", financial_analyst_node)
+    graph.add_node("valuation", valuation_node)
     graph.add_node("synergy", synergy_node)
     graph.add_node("risk", risk_node)
     graph.add_node("structuring", structuring_node)

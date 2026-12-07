@@ -95,7 +95,12 @@ def test_agents_run_endpoint_executes_graph_and_mocked_llm(monkeypatch):
     statuses = {t["agent"]: t["status"] for t in body["agent_trace"]}
     assert statuses["research"] == "ok"
     assert statuses["company_intelligence"] == "not_implemented"
-    assert statuses["financial_analyst"] == "not_implemented"
+    assert statuses["financial_analyst"] == "ok"
+    assert statuses["valuation"] == "ok"
+    assert body["financial_analyst_notes"] == "Mocked research brief."
+    assert body["financial_analyst_provenance"] == "AI_GENERATED"
+    assert body["valuation_notes"] == "Mocked research brief."
+    assert body["valuation_provenance"] == "AI_GENERATED"
 
 
 def test_agents_run_endpoint_unknown_deal_records_error_not_500(monkeypatch):
@@ -234,3 +239,30 @@ def test_agents_run_bad_synergy_assumptions_is_422():
         json={"deal_id": "tcpl-capital-foods-2024", "synergy_assumptions": {"cost_synergies_annual": "not a number"}},
     )
     assert r.status_code == 422
+
+
+def test_agents_run_with_risk_assumptions_computes_real_score(monkeypatch):
+    from app.services.agents import graph as agent_graph
+
+    class _FakeLLM:
+        def complete(self, system_prompt, user_prompt):
+            return "narrative"
+
+    monkeypatch.setattr(agent_graph, "get_llm_client", lambda: _FakeLLM())
+
+    body = {
+        "deal_id": "tcpl-capital-foods-2024",
+        "risk_assumptions": {
+            "deal_value": 1000,
+            "items": [
+                {"name": "Regulatory delay", "category": "Regulatory", "probability": 0.2, "impact_amount": 1000},
+                {"name": "Integration failure", "category": "Operational", "probability": 0.5, "impact_amount": 200},
+            ],
+        },
+    }
+    r = client.post("/api/v1/agents/run", json=body)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["risk_score_provenance"] == "CALCULATED"
+    assert data["risk_score"]["total_expected_loss"] == pytest.approx(300.0)
+    assert data["risk_score"]["overall_severity"] == "critical"

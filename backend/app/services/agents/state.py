@@ -83,6 +83,45 @@ class SynergyResult(BaseModel):
     present_value: float
 
 
+class RiskItem(BaseModel):
+    """One caller-supplied risk the Risk agent should score deterministically
+    (app/services/finance/risk_scoring.py) rather than estimate in prose."""
+
+    name: str
+    category: str
+    probability: float  # decimal, 0-1
+    impact_amount: float  # currency, same unit as deal_value
+    mitigation: str | None = None
+
+
+class RiskAssumptions(BaseModel):
+    """Inputs to the Risk agent's expected-loss scoring. The deal's
+    consideration value is required so exposure can be expressed as a
+    percentage of deal size, which is what makes the severity bands
+    meaningful across deals of very different scale."""
+
+    deal_value: float
+    items: list[RiskItem]
+
+
+class ScoredRiskResult(BaseModel):
+    name: str
+    category: str
+    probability: float
+    impact_amount: float
+    expected_loss: float
+    exposure_pct: float
+    severity: str
+    mitigation: str | None = None
+
+
+class RiskScoreResult(BaseModel):
+    risks: list[ScoredRiskResult]
+    total_expected_loss: float
+    total_exposure_pct: float
+    overall_severity: str
+
+
 class StructuringAssumptions(BaseModel):
     """Inputs to the Structuring agent's EPS accretion/dilution calculation
     (app/services/finance/accretion_dilution.py). Same discipline as
@@ -125,12 +164,13 @@ class DealContext(BaseModel):
     qa_citations: list[Citation] = Field(default_factory=list)
     qa_provenance: str | None = None
 
-    # Financial Analyst / Valuation agents — not implemented in this skeleton
-    # (the deterministic engines they'd narrate over already run directly in
-    # the Financial Analysis and Valuation Centre modules — see docs/ARCHITECTURE.md
-    # §4b); left as None rather than populated with placeholder text.
+    # Financial Analyst / Valuation agents — narrate the deterministic
+    # CalculatedMetric list build_deal_view() already produces; never
+    # recompute anything themselves (see graph.py).
     financial_analyst_notes: str | None = None
+    financial_analyst_provenance: str | None = None  # "AI_GENERATED"
     valuation_notes: str | None = None
+    valuation_provenance: str | None = None  # "AI_GENERATED"
 
     # Synergy agent — only computes a number if synergy_assumptions is given
     # on input; otherwise records "not_implemented" rather than guessing one.
@@ -139,7 +179,13 @@ class DealContext(BaseModel):
     synergy_notes: str | None = None
     synergy_provenance: str | None = None  # "ESTIMATED" once synergy_result is set
 
-    # Risk agent — narrative only, grounded in deal-view facts/limitations.
+    # Risk agent — narrative grounded in deal-view facts/limitations, plus a
+    # deterministic expected-loss score when risk_assumptions is supplied.
+    # Scoring is CALCULATED (pure arithmetic on caller-supplied figures); the
+    # narrative that discusses it stays AI_GENERATED.
+    risk_assumptions: RiskAssumptions | None = None
+    risk_score: RiskScoreResult | None = None
+    risk_score_provenance: str | None = None  # "CALCULATED" once risk_score is set
     risk_notes: str | None = None
     risk_provenance: str | None = None  # "AI_GENERATED" once risk_notes is set
 
@@ -160,5 +206,10 @@ class DealContext(BaseModel):
     # recommendation; always says plainly which agents' output it had.
     investment_committee_recommendation: str | None = None
     investment_committee_provenance: str | None = None  # "AI_GENERATED"
+    # Always True once a recommendation exists — an AI_GENERATED recommendation
+    # is never treated as a final decision; see docs/ARCHITECTURE.md §5 ("Human
+    # review checkpoints after Valuation and before the final Committee
+    # recommendation").
+    requires_human_review: bool = False
 
     agent_trace: list[AgentRunRecord] = Field(default_factory=list)

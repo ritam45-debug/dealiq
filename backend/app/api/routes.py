@@ -17,7 +17,7 @@ from app.services.documents.retrieval import search_similar_chunks
 from app.services.documents.storage import DocumentsUnavailable, InvalidUpload, get_document_chunks, ingest_pdf, list_documents
 from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnavailable
 from app.services.agents.graph import build_deal_graph, company_intelligence_node
-from app.services.agents.state import DealContext, StructuringAssumptions, SynergyAssumptions
+from app.services.agents.state import DealContext, RiskAssumptions, StructuringAssumptions, SynergyAssumptions
 from app.services.modules import MODULES, ModuleInfo
 from app.services.screening import SCREENING_FILE_STEM, run_screen
 
@@ -222,6 +222,7 @@ class AgentRunRequest(BaseModel):
     as_of: date | None = None
     qa_question: str | None = None
     synergy_assumptions: SynergyAssumptions | None = None
+    risk_assumptions: RiskAssumptions | None = None
     structuring_assumptions: StructuringAssumptions | None = None
 
 
@@ -245,6 +246,7 @@ def run_agents(req: AgentRunRequest) -> dict:
         as_of=as_of,
         qa_question=req.qa_question,
         synergy_assumptions=req.synergy_assumptions,
+        risk_assumptions=req.risk_assumptions,
         structuring_assumptions=req.structuring_assumptions,
     )
     graph = build_deal_graph()
@@ -257,9 +259,15 @@ def run_agents(req: AgentRunRequest) -> dict:
         "qa_answer": result.get("qa_answer"),
         "qa_provenance": result.get("qa_provenance"),
         "qa_citations": [c.model_dump() for c in result.get("qa_citations") or []],
+        "financial_analyst_notes": result.get("financial_analyst_notes"),
+        "financial_analyst_provenance": result.get("financial_analyst_provenance"),
+        "valuation_notes": result.get("valuation_notes"),
+        "valuation_provenance": result.get("valuation_provenance"),
         "synergy_result": (result["synergy_result"].model_dump() if result.get("synergy_result") else None),
         "synergy_notes": result.get("synergy_notes"),
         "synergy_provenance": result.get("synergy_provenance"),
+        "risk_score": (result["risk_score"].model_dump() if result.get("risk_score") else None),
+        "risk_score_provenance": result.get("risk_score_provenance"),
         "risk_notes": result.get("risk_notes"),
         "risk_provenance": result.get("risk_provenance"),
         "structuring_result": (result["structuring_result"].model_dump() if result.get("structuring_result") else None),
@@ -269,6 +277,7 @@ def run_agents(req: AgentRunRequest) -> dict:
         "devils_advocate_provenance": result.get("devils_advocate_provenance"),
         "investment_committee_recommendation": result.get("investment_committee_recommendation"),
         "investment_committee_provenance": result.get("investment_committee_provenance"),
+        "requires_human_review": result.get("requires_human_review", False),
         "agent_trace": [
             {
                 "agent": t.agent,

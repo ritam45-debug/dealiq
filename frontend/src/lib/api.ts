@@ -302,6 +302,37 @@ export interface StructuringResult {
   pro_forma_shares_outstanding: number;
 }
 
+export interface RiskItem {
+  name: string;
+  category: string;
+  probability: number; // decimal 0-1
+  impact_amount: number;
+  mitigation?: string | null;
+}
+
+export interface RiskAssumptions {
+  deal_value: number;
+  items: RiskItem[];
+}
+
+export interface ScoredRisk {
+  name: string;
+  category: string;
+  probability: number;
+  impact_amount: number;
+  expected_loss: number;
+  exposure_pct: number;
+  severity: "low" | "medium" | "high" | "critical";
+  mitigation?: string | null;
+}
+
+export interface RiskScoreResult {
+  risks: ScoredRisk[];
+  total_expected_loss: number;
+  total_exposure_pct: number;
+  overall_severity: "low" | "medium" | "high" | "critical";
+}
+
 export interface AgentTraceEntry {
   agent: string;
   status: "ok" | "not_implemented" | "error";
@@ -318,9 +349,15 @@ export interface AgentRunResult {
   qa_answer: string | null;
   qa_provenance: ProvenanceClass | null;
   qa_citations: Citation[];
+  financial_analyst_notes: string | null;
+  financial_analyst_provenance: ProvenanceClass | null;
+  valuation_notes: string | null;
+  valuation_provenance: ProvenanceClass | null;
   synergy_result: SynergyResult | null;
   synergy_notes: string | null;
   synergy_provenance: ProvenanceClass | null;
+  risk_score: RiskScoreResult | null;
+  risk_score_provenance: ProvenanceClass | null;
   risk_notes: string | null;
   risk_provenance: ProvenanceClass | null;
   structuring_result: StructuringResult | null;
@@ -330,11 +367,19 @@ export interface AgentRunResult {
   devils_advocate_provenance: ProvenanceClass | null;
   investment_committee_recommendation: string | null;
   investment_committee_provenance: ProvenanceClass | null;
+  requires_human_review: boolean;
   agent_trace: AgentTraceEntry[];
 }
 
 export async function runAgents(
-  body: { deal_id: string; as_of?: string; qa_question?: string; synergy_assumptions?: SynergyAssumptions; structuring_assumptions?: StructuringAssumptions },
+  body: {
+    deal_id: string;
+    as_of?: string;
+    qa_question?: string;
+    synergy_assumptions?: SynergyAssumptions;
+    risk_assumptions?: RiskAssumptions;
+    structuring_assumptions?: StructuringAssumptions;
+  },
   signal?: AbortSignal
 ): Promise<AgentRunResult> {
   let res: Response;

@@ -4,7 +4,7 @@
 
 DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. Every number shows where it came from, and every deal can be viewed as of any date so that later information can't leak into a past decision.
 
-**Status: Phase 3 (Financial Analysis & Valuation) complete; Phase 4 (Document Intelligence & AI Agents) starting.** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design and the phase plan.
+**Status: Phases 1–6 built (foundation through Investment Committee); deepening each module (risk scoring, structuring balance sheet, anomaly detection, etc.) is in progress.** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design and the phase plan.
 
 | Works today | Arrives in |
 |---|---|
@@ -24,13 +24,13 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | TCPL balance sheet (liquidity/leverage ratios), peer market EVs for CCA, a multi-deal precedent set, DCF assumptions UI | Phase 3 (ongoing) |
 | Document upload: PDF text extraction and page-aware chunking, stored in Postgres (`POST /api/v1/documents`) | — |
 | Embeddings + pgvector similarity search (`GET /api/v1/intelligence/search`) | — |
-| 10-agent LangGraph skeleton (`POST /api/v1/agents/run`): Research drafts a deal brief, Company Intelligence does RAG Q&A with page citations; the other 8 agents are honest stubs | — |
+| 10-agent LangGraph skeleton (`POST /api/v1/agents/run`): Research drafts a deal brief, Company Intelligence does RAG Q&A with page citations, Financial Analyst/Valuation narrate the real calculated metrics and name what's not wired; only Origination remains an honest stub | — |
 | Company Intelligence frontend workspace (`/intelligence` — upload, index, ask-a-question with citations, `POST /api/v1/intelligence/ask`) | — |
 | Segment & governance analysis | Phase 4 (ongoing) |
-| Synergy PV engine + agent, EPS accretion/dilution engine + agent, Risk agent (`POST /api/v1/agents/run` with `synergy_assumptions`/`structuring_assumptions`) — deterministic engines unit-tested against hand-calculated references; only compute a number when the caller supplies assumptions | — |
-| Devil's Advocate + Investment Committee agents (critique and synthesize whatever other agents actually ran, naming what's missing rather than inventing it) | — |
-| `/synergies`, `/risk`, `/structuring`, `/committee` frontend workspaces (editable assumptions, one-click risk brief, full-pipeline IC recommendation, all with a per-agent run trace) | — |
-| Probability × impact risk scoring engine, pro forma balance sheet, human review checkpoints | Phase 5/6 (ongoing) |
+| Synergy PV engine + agent, EPS accretion/dilution engine + agent, probability × impact risk-scoring engine + agent (`POST /api/v1/agents/run` with `synergy_assumptions`/`risk_assumptions`/`structuring_assumptions`) — deterministic engines unit-tested against hand-calculated references; only compute a number when the caller supplies assumptions | — |
+| Devil's Advocate + Investment Committee agents (critique and synthesize whatever other agents actually ran, naming what's missing rather than inventing it); every IC recommendation is flagged `requires_human_review` | — |
+| `/synergies`, `/risk`, `/structuring`, `/committee` frontend workspaces (editable assumptions, editable risk list with expected-loss table, full-pipeline IC recommendation, all with a per-agent run trace) | — |
+| Structuring pro forma balance sheet + ROIC/payback, synergy integration costs + multi-scenario, Origination strategic-fit scoring, Financial Analysis anomaly detection + forecasting, verified TCPL/Capital Foods balance sheet | Phase 5/6+ (ongoing) |
 
 ---
 
@@ -114,7 +114,7 @@ The health endpoint then reports `database: connected`, and `data_store.backend`
 ## Tests and checks
 
 ```bash
-cd backend && pytest -q                          # 205 tests (222 with DATABASE_URL set — see below)
+cd backend && pytest -q                          # 222 tests (233 with DATABASE_URL set — see below)
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
