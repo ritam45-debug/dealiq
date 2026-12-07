@@ -283,6 +283,18 @@ export interface SynergyResult {
   present_value: number;
 }
 
+export interface ProFormaAssumptions {
+  acquirer_assets: number;
+  acquirer_liabilities: number;
+  target_assets: number;
+  target_liabilities: number;
+  new_equity_issued?: number;
+  new_debt_raised?: number;
+  combined_ebit?: number | null;
+  invested_capital?: number | null;
+  annual_after_tax_cash_flow?: number | null;
+}
+
 export interface StructuringAssumptions {
   acquirer_net_income: number;
   acquirer_shares_outstanding: number;
@@ -292,6 +304,7 @@ export interface StructuringAssumptions {
   financing_rate?: number; // decimal
   tax_rate: number; // decimal
   pretax_synergies_annual?: number;
+  pro_forma?: ProFormaAssumptions | null;
 }
 
 export interface StructuringResult {
@@ -300,6 +313,12 @@ export interface StructuringResult {
   accretion_dilution_pct: number;
   pro_forma_net_income: number;
   pro_forma_shares_outstanding: number;
+  goodwill?: number | null;
+  pro_forma_total_assets?: number | null;
+  pro_forma_total_liabilities?: number | null;
+  pro_forma_equity?: number | null;
+  roic?: number | null;
+  payback_years?: number | null;
 }
 
 export interface RiskItem {

@@ -45,6 +45,7 @@ from app.services.documents.retrieval import RetrievedChunk, search_similar_chun
 from app.services.documents.storage import DocumentsUnavailable
 from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnavailable
 from app.services.finance.accretion_dilution import compute_accretion_dilution
+from app.services.finance.pro_forma import compute_payback_period, compute_pro_forma_balance_sheet, compute_roic
 from app.services.finance.risk_scoring import RiskItemInput, compute_risk_score
 from app.services.finance.synergies import compute_synergy_pv
 
@@ -431,23 +432,60 @@ def structuring_node(state: DealContext, llm: LLMClient | None = None) -> dict:
             tax_rate=a.tax_rate,
             pretax_synergies_annual=a.pretax_synergies_annual,
         )
-        result = StructuringResult(
-            standalone_eps=ad.standalone_eps,
-            pro_forma_eps=ad.pro_forma_eps,
-            accretion_dilution_pct=ad.accretion_dilution_pct,
-            pro_forma_net_income=ad.pro_forma_net_income,
-            pro_forma_shares_outstanding=ad.pro_forma_shares_outstanding,
-        )
+        result_fields: dict = {
+            "standalone_eps": ad.standalone_eps,
+            "pro_forma_eps": ad.pro_forma_eps,
+            "accretion_dilution_pct": ad.accretion_dilution_pct,
+            "pro_forma_net_income": ad.pro_forma_net_income,
+            "pro_forma_shares_outstanding": ad.pro_forma_shares_outstanding,
+        }
+        fact_lines = [
+            f"Standalone EPS {ad.standalone_eps:.4f}, pro forma EPS {ad.pro_forma_eps:.4f}, "
+            f"{'accretive' if ad.accretion_dilution_pct >= 0 else 'dilutive'} by {abs(ad.accretion_dilution_pct):.2%}. "
+            f"Pro forma net income {ad.pro_forma_net_income:.2f} over {ad.pro_forma_shares_outstanding:.0f} shares."
+        ]
+
+        if a.pro_forma is not None:
+            pf = a.pro_forma
+            bs = compute_pro_forma_balance_sheet(
+                acquirer_assets=pf.acquirer_assets,
+                acquirer_liabilities=pf.acquirer_liabilities,
+                target_assets=pf.target_assets,
+                target_liabilities=pf.target_liabilities,
+                cash_consideration=a.cash_consideration,
+                new_debt_raised=pf.new_debt_raised,
+                new_equity_issued=pf.new_equity_issued,
+            )
+            result_fields.update(
+                goodwill=bs.goodwill,
+                pro_forma_total_assets=bs.pro_forma_total_assets,
+                pro_forma_total_liabilities=bs.pro_forma_total_liabilities,
+                pro_forma_equity=bs.pro_forma_equity,
+            )
+            fact_lines.append(
+                f"Pro forma balance sheet: goodwill {bs.goodwill:.2f}, total assets {bs.pro_forma_total_assets:.2f}, "
+                f"total liabilities {bs.pro_forma_total_liabilities:.2f}, equity {bs.pro_forma_equity:.2f}."
+            )
+            if pf.combined_ebit is not None and pf.invested_capital is not None:
+                nopat = pf.combined_ebit * (1 - a.tax_rate)
+                roic = compute_roic(nopat=nopat, invested_capital=pf.invested_capital)
+                result_fields["roic"] = roic
+                fact_lines.append(f"ROIC {roic:.2%} (NOPAT {nopat:.2f} / invested capital {pf.invested_capital:.2f}).")
+            if pf.annual_after_tax_cash_flow is not None:
+                payback = compute_payback_period(
+                    net_cash_investment=a.cash_consideration,
+                    annual_after_tax_cash_flow=pf.annual_after_tax_cash_flow,
+                )
+                result_fields["payback_years"] = payback
+                fact_lines.append(f"Payback period {payback:.2f} years (cash consideration {a.cash_consideration:.2f} / annual after-tax cash flow {pf.annual_after_tax_cash_flow:.2f}).")
+
+        result = StructuringResult(**result_fields)
         # Inherits ESTIMATED if the caller fed in a (necessarily estimated)
         # synergy figure; otherwise every input is a plain stated figure, so
         # the arithmetic itself is CALCULATED.
         provenance = "ESTIMATED" if a.pretax_synergies_annual else "CALCULATED"
         llm = llm or get_llm_client()
-        facts = (
-            f"Standalone EPS {ad.standalone_eps:.4f}, pro forma EPS {ad.pro_forma_eps:.4f}, "
-            f"{'accretive' if ad.accretion_dilution_pct >= 0 else 'dilutive'} by {abs(ad.accretion_dilution_pct):.2%}. "
-            f"Pro forma net income {ad.pro_forma_net_income:.2f} over {ad.pro_forma_shares_outstanding:.0f} shares."
-        )
+        facts = " ".join(fact_lines)
         notes = llm.complete(STRUCTURING_SYSTEM_PROMPT, facts)
         return {
             "structuring_result": result,
@@ -459,14 +497,8 @@ def structuring_node(state: DealContext, llm: LLMClient | None = None) -> dict:
         return {"agent_trace": state.agent_trace + [_record("structuring", "error", started, str(e))]}
     except (LLMUnavailable, LLMCallFailed) as e:
         return {
-            "structuring_result": StructuringResult(
-                standalone_eps=ad.standalone_eps,
-                pro_forma_eps=ad.pro_forma_eps,
-                accretion_dilution_pct=ad.accretion_dilution_pct,
-                pro_forma_net_income=ad.pro_forma_net_income,
-                pro_forma_shares_outstanding=ad.pro_forma_shares_outstanding,
-            ) if "ad" in locals() else None,
-            "structuring_provenance": ("ESTIMATED" if a.pretax_synergies_annual else "CALCULATED") if "ad" in locals() else None,
+            "structuring_result": StructuringResult(**result_fields) if "result_fields" in locals() else None,
+            "structuring_provenance": ("ESTIMATED" if a.pretax_synergies_annual else "CALCULATED") if "result_fields" in locals() else None,
             "agent_trace": state.agent_trace + [_record("structuring", "error", started, str(e))],
         }
 

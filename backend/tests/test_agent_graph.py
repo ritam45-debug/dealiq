@@ -29,6 +29,7 @@ from app.services.agents.state import (
     AGENT_NAMES,
     Citation,
     DealContext,
+    ProFormaAssumptions,
     RiskAssumptions,
     RiskItem,
     StructuringAssumptions,
@@ -420,6 +421,52 @@ def test_structuring_node_computes_real_accretion_dilution():
     assert result["structuring_result"].accretion_dilution_pct == pytest.approx(0.082)
     # Fed a synergy figure in, so the result inherits ESTIMATED, not CALCULATED.
     assert result["structuring_provenance"] == "ESTIMATED"
+    # No pro_forma assumptions supplied -> those fields stay unset.
+    assert result["structuring_result"].goodwill is None
+    assert result["structuring_result"].roic is None
+    assert result["structuring_result"].payback_years is None
+
+
+def test_structuring_node_computes_pro_forma_balance_sheet_roic_and_payback():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Pro forma leverage and returns look reasonable."
+    assumptions = StructuringAssumptions(
+        acquirer_net_income=1000, acquirer_shares_outstanding=500, target_net_income=100,
+        cash_consideration=900, new_shares_issued=0, financing_rate=0.08, tax_rate=0.25,
+        pro_forma=ProFormaAssumptions(
+            acquirer_assets=5000, acquirer_liabilities=2000,
+            target_assets=1200, target_liabilities=400,
+            new_debt_raised=300, new_equity_issued=200,
+            combined_ebit=800, invested_capital=4000,
+            annual_after_tax_cash_flow=180,
+        ),
+    )
+    state = _base_state(structuring_assumptions=assumptions)
+    result = structuring_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    r = result["structuring_result"]
+    assert r.goodwill == pytest.approx(300.0)
+    assert r.pro_forma_total_assets == pytest.approx(5900.0)
+    assert r.pro_forma_total_liabilities == pytest.approx(2700.0)
+    assert r.pro_forma_equity == pytest.approx(3200.0)
+    assert r.roic == pytest.approx((800 * 0.75) / 4000)
+    assert r.payback_years == pytest.approx(900 / 180)
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "ROIC" in prompt and "Payback" in prompt
+
+
+def test_structuring_node_bad_pro_forma_assumptions_is_error():
+    assumptions = StructuringAssumptions(
+        acquirer_net_income=1000, acquirer_shares_outstanding=500, target_net_income=100,
+        cash_consideration=900, tax_rate=0.25,
+        pro_forma=ProFormaAssumptions(
+            acquirer_assets=-1, acquirer_liabilities=0, target_assets=0, target_liabilities=0,
+        ),
+    )
+    state = _base_state(structuring_assumptions=assumptions)
+    result = structuring_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "error"
+    assert result.get("structuring_result") is None
 
 
 def test_structuring_node_without_synergies_is_calculated_not_estimated():

@@ -122,6 +122,35 @@ class RiskScoreResult(BaseModel):
     overall_severity: str
 
 
+class ProFormaAssumptions(BaseModel):
+    """Optional add-on inputs for the pro forma balance sheet / ROIC /
+    payback calculations (app/services/finance/pro_forma.py). Entirely
+    separate from the EPS accretion/dilution inputs above — supplying
+    these computes additional StructuringResult fields; omitting them
+    leaves those fields None rather than estimated.
+
+    combined_ebit + invested_capital together unlock ROIC; neither alone
+    does (ROIC needs both a numerator and a denominator, and the node
+    never invents one to pair with a caller-supplied other). invested_capital
+    is a direct, required figure here rather than something the node
+    derives from the balance sheet — an explicit choice so "invested
+    capital" is always exactly what the caller meant it to be, not a
+    GAAP-debatable formula hidden inside the agent.
+    annual_after_tax_cash_flow unlocks payback (paired with the outer
+    StructuringAssumptions.cash_consideration as the investment recouped).
+    """
+
+    acquirer_assets: float
+    acquirer_liabilities: float
+    target_assets: float
+    target_liabilities: float
+    new_equity_issued: float = 0.0
+    new_debt_raised: float = 0.0
+    combined_ebit: float | None = None
+    invested_capital: float | None = None
+    annual_after_tax_cash_flow: float | None = None
+
+
 class StructuringAssumptions(BaseModel):
     """Inputs to the Structuring agent's EPS accretion/dilution calculation
     (app/services/finance/accretion_dilution.py). Same discipline as
@@ -135,6 +164,7 @@ class StructuringAssumptions(BaseModel):
     financing_rate: float = 0.0  # decimal
     tax_rate: float  # decimal
     pretax_synergies_annual: float = 0.0
+    pro_forma: ProFormaAssumptions | None = None
 
 
 class StructuringResult(BaseModel):
@@ -143,6 +173,15 @@ class StructuringResult(BaseModel):
     accretion_dilution_pct: float
     pro_forma_net_income: float
     pro_forma_shares_outstanding: float
+    # Set only when StructuringAssumptions.pro_forma was supplied.
+    goodwill: float | None = None
+    pro_forma_total_assets: float | None = None
+    pro_forma_total_liabilities: float | None = None
+    pro_forma_equity: float | None = None
+    # Set only when pro_forma.combined_ebit + pro_forma.invested_capital were both supplied.
+    roic: float | None = None
+    # Set only when pro_forma.annual_after_tax_cash_flow was supplied.
+    payback_years: float | None = None
 
 
 class DealContext(BaseModel):
