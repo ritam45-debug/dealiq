@@ -30,7 +30,8 @@ DEALIQ helps analysts originate, value, stress-test and decide on acquisitions. 
 | Synergy PV engine + agent (with per-year integration costs and multi-scenario comparison), EPS accretion/dilution engine + agent, probability × impact risk-scoring engine + agent, pro forma balance sheet / ROIC / payback engine + agent (`POST /api/v1/agents/run` with `synergy_assumptions`/`synergy_scenarios`/`risk_assumptions`/`structuring_assumptions`) — deterministic engines unit-tested against hand-calculated references; only compute a number when the caller supplies assumptions | — |
 | Devil's Advocate + Investment Committee agents (critique and synthesize whatever other agents actually ran, naming what's missing rather than inventing it); every IC recommendation is flagged `requires_human_review` | — |
 | `/synergies`, `/risk`, `/structuring`, `/committee` frontend workspaces (editable assumptions with optional integration costs, editable risk list with expected-loss table, optional pro forma/ROIC/payback section, full-pipeline IC recommendation, all with a per-agent run trace) | — |
-| Financial Analysis anomaly detection + forecasting, verified TCPL/Capital Foods balance sheet | Phase 5/6+ (ongoing) |
+| Financial Analyst: deterministic YoY/ratio-threshold anomaly detection + simple linear-trend forecasting engine (`POST /api/v1/agents/run` with `financial_analysis_assumptions`) — unit-tested against hand-calculated reference values; `/analysis` frontend tool with editable series/threshold/forecast inputs, anomaly table with severity and a forecast card | — |
+| Verified TCPL/Capital Foods balance sheet (unlocks liquidity/leverage ratios and CCA) | Phase 3 (ongoing) |
 
 ---
 
@@ -114,7 +115,7 @@ The health endpoint then reports `database: connected`, and `data_store.backend`
 ## Tests and checks
 
 ```bash
-cd backend && pytest -q                          # 273 tests (284 with DATABASE_URL set — see below)
+cd backend && pytest -q                          # 298 tests (309 with DATABASE_URL set — see below)
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 

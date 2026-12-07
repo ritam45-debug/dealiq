@@ -29,7 +29,10 @@ from app.services.agents.state import (
     AGENT_NAMES,
     Citation,
     DealContext,
+    FinancialAnalysisAssumptions,
+    MetricSeriesInput,
     ProFormaAssumptions,
+    RatioBoundInput,
     RiskAssumptions,
     RiskItem,
     StructuringAssumptions,
@@ -358,6 +361,51 @@ def test_financial_analyst_node_unknown_deal_records_error():
     result = financial_analyst_node(state, llm=MagicMock())
     assert result["agent_trace"][0].status == "error"
     assert result.get("financial_analyst_notes") is None
+
+
+def test_financial_analyst_node_flags_real_yoy_and_ratio_anomalies():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Revenue growth and leverage both look unusual this period."
+    assumptions = FinancialAnalysisAssumptions(
+        yoy_series=[MetricSeriesInput(metric="revenue", periods=["FY23", "FY24"], values=[100.0, 200.0])],
+        yoy_threshold=0.30,
+        ratio_values={"net_debt_to_ebitda": 6.0},
+        ratio_bounds={"net_debt_to_ebitda": RatioBoundInput(ceiling=4.0)},
+    )
+    state = _base_state(financial_analysis_assumptions=assumptions)
+    result = financial_analyst_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["anomaly_flags_provenance"] == "CALCULATED"
+    kinds = {f.kind for f in result["anomaly_flags"]}
+    assert kinds == {"yoy_growth", "ratio_threshold"}
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "Anomaly flags" in prompt
+
+
+def test_financial_analyst_node_computes_real_linear_forecast():
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = "Revenue is trending up at a steady rate."
+    assumptions = FinancialAnalysisAssumptions(
+        forecast_metric="revenue",
+        forecast_values=[100.0, 110.0, 120.0, 130.0],
+        forecast_periods_ahead=2,
+    )
+    state = _base_state(financial_analysis_assumptions=assumptions)
+    result = financial_analyst_node(state, llm=mock_llm)
+    assert result["agent_trace"][0].status == "ok"
+    assert result["forecast_provenance"] == "ESTIMATED"
+    assert result["forecast_result"].slope == pytest.approx(10.0)
+    assert result["forecast_result"].forecasted_values == pytest.approx([140.0, 150.0])
+    prompt = mock_llm.complete.call_args.args[1]
+    assert "ESTIMATED" in prompt
+
+
+def test_financial_analyst_node_bad_assumptions_is_error():
+    assumptions = FinancialAnalysisAssumptions(forecast_metric="revenue", forecast_values=[100.0])
+    state = _base_state(financial_analysis_assumptions=assumptions)
+    result = financial_analyst_node(state, llm=MagicMock())
+    assert result["agent_trace"][0].status == "error"
+    assert result.get("forecast_result") is None
 
 
 def test_valuation_node_names_unwired_methods_rather_than_estimating():

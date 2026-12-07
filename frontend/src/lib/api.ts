@@ -376,6 +376,45 @@ export interface RiskScoreResult {
   overall_severity: "low" | "medium" | "high" | "critical";
 }
 
+export interface MetricSeriesInput {
+  metric: string;
+  periods: string[];
+  values: number[];
+}
+
+export interface RatioBoundInput {
+  floor?: number | null;
+  ceiling?: number | null;
+}
+
+export interface FinancialAnalysisAssumptions {
+  yoy_series?: MetricSeriesInput[];
+  yoy_threshold?: number;
+  ratio_values?: Record<string, number>;
+  ratio_bounds?: Record<string, RatioBoundInput>;
+  forecast_metric?: string;
+  forecast_values?: number[];
+  forecast_periods_ahead?: number;
+}
+
+export interface AnomalyFlag {
+  metric: string;
+  kind: "yoy_growth" | "ratio_threshold";
+  period_label: string;
+  value: number;
+  reference_value: number | null;
+  deviation: number;
+  severity: "moderate" | "severe";
+}
+
+export interface ForecastResult {
+  metric: string;
+  slope: number;
+  intercept: number;
+  r_squared: number;
+  forecasted_values: number[];
+}
+
 export interface AgentTraceEntry {
   agent: string;
   status: "ok" | "not_implemented" | "error";
@@ -394,6 +433,10 @@ export interface AgentRunResult {
   qa_citations: Citation[];
   financial_analyst_notes: string | null;
   financial_analyst_provenance: ProvenanceClass | null;
+  anomaly_flags: AnomalyFlag[] | null;
+  anomaly_flags_provenance: ProvenanceClass | null;
+  forecast_result: ForecastResult | null;
+  forecast_provenance: ProvenanceClass | null;
   valuation_notes: string | null;
   valuation_provenance: ProvenanceClass | null;
   synergy_result: SynergyResult | null;
@@ -421,6 +464,7 @@ export async function runAgents(
     deal_id: string;
     as_of?: string;
     qa_question?: string;
+    financial_analysis_assumptions?: FinancialAnalysisAssumptions;
     synergy_assumptions?: SynergyAssumptions;
     synergy_scenarios?: SynergyScenarioAssumptions[];
     risk_assumptions?: RiskAssumptions;

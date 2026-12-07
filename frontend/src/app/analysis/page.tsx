@@ -1,10 +1,21 @@
 "use client";
 
-import { BarChart3 } from "lucide-react";
-import type { CalculatedMetric, Company, DealSummary, DealView } from "@/lib/api";
+import { useState } from "react";
+import { BarChart3, TrendingUp } from "lucide-react";
+import type {
+  AnomalyFlag,
+  CalculatedMetric,
+  Company,
+  DealSummary,
+  DealView,
+  FinancialAnalysisAssumptions,
+  ForecastResult,
+} from "@/lib/api";
+import { runAgents } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 import { usePreferences } from "@/lib/preferences";
 import { useApi } from "@/lib/useApi";
+import { AgentTrace } from "@/components/AgentTrace";
 import { ProvenanceBadge } from "@/components/ProvenanceBadge";
 import { Empty, ErrorState, Loading } from "@/components/States";
 
@@ -125,6 +136,229 @@ function AnalysisView({ view }: { view: DealView }) {
   );
 }
 
+function SeverityDot({ severity }: { severity: "moderate" | "severe" }) {
+  const cls = severity === "severe" ? "bg-[var(--danger,#dc2626)] text-white" : "bg-amber-500/90 text-white";
+  return <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${cls}`}>{severity}</span>;
+}
+
+function AnomalyTable({ flags }: { flags: AnomalyFlag[] }) {
+  const { prefs } = usePreferences();
+  const fmt = (n: number) => n.toLocaleString(prefs.numberStyle === "indian" ? "en-IN" : "en-US", { maximumFractionDigits: 4 });
+  if (flags.length === 0) {
+    return <p className="rounded-md border border-rule bg-panel-sunk p-3 text-[13px] text-ink-3">No anomalies flagged against the stated thresholds/bands.</p>;
+  }
+  return (
+    <div className="overflow-x-auto rounded-md border border-rule">
+      <table className="w-full text-sm">
+        <thead className="bg-panel-sunk text-ink-3">
+          <tr>
+            <th className="px-3 py-2 text-left">Metric</th>
+            <th className="px-3 py-2 text-left">Kind</th>
+            <th className="px-3 py-2 text-left">Period</th>
+            <th className="num px-3 py-2 text-right">Value</th>
+            <th className="num px-3 py-2 text-right">Reference</th>
+            <th className="num px-3 py-2 text-right">Deviation</th>
+            <th className="px-3 py-2 text-left">Severity</th>
+          </tr>
+        </thead>
+        <tbody>
+          {flags.map((f, i) => (
+            <tr key={i} className="border-t border-rule">
+              <td className="px-3 py-2 text-ink">{f.metric}</td>
+              <td className="px-3 py-2 text-ink-3">{f.kind === "yoy_growth" ? "YoY growth" : "Ratio threshold"}</td>
+              <td className="px-3 py-2 text-ink-3">{f.period_label}</td>
+              <td className="num px-3 py-2 text-right">{fmt(f.value)}</td>
+              <td className="num px-3 py-2 text-right">{f.reference_value === null ? "—" : fmt(f.reference_value)}</td>
+              <td className="num px-3 py-2 text-right">{fmt(f.deviation)}</td>
+              <td className="px-3 py-2">
+                <SeverityDot severity={f.severity} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ForecastCard({ result }: { result: ForecastResult }) {
+  const { prefs } = usePreferences();
+  const fmt = (n: number) => n.toLocaleString(prefs.numberStyle === "indian" ? "en-IN" : "en-US", { maximumFractionDigits: 2 });
+  return (
+    <div className="rounded-md border border-rule bg-panel p-4">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-[13px] text-ink-3">Linear-trend forecast — {result.metric}</p>
+        <ProvenanceBadge value="ESTIMATED" />
+      </div>
+      <p className="num mt-1 text-[22px] font-semibold text-ink">{result.forecasted_values.map(fmt).join(", ")}</p>
+      <p className="mt-2 text-[12px] text-ink-3">
+        slope {fmt(result.slope)}, intercept {fmt(result.intercept)}, R&sup2; {fmt(result.r_squared)} — a straight-line
+        extrapolation of the series given, not a market prediction.
+      </p>
+    </div>
+  );
+}
+
+function AnomalyForecastTool({ dealId }: { dealId: string }) {
+  const [periods, setPeriods] = useState("FY22, FY23, FY24");
+  const [values, setValues] = useState("100, 112, 168");
+  const [threshold, setThreshold] = useState(0.3);
+  const [forecastValues, setForecastValues] = useState("100, 112, 126, 141");
+  const [periodsAhead, setPeriodsAhead] = useState(2);
+  const [runForecast, setRunForecast] = useState(true);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof runAgents>> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function parseList(s: string): number[] {
+    return s
+      .split(",")
+      .map((x) => x.trim())
+      .filter((x) => x.length > 0)
+      .map(Number)
+      .filter((x) => !Number.isNaN(x));
+  }
+
+  async function run() {
+    setLoading(true);
+    setError(null);
+    try {
+      const periodLabels = periods
+        .split(",")
+        .map((x) => x.trim())
+        .filter((x) => x.length > 0);
+      const seriesValues = parseList(values);
+      const financial_analysis_assumptions: FinancialAnalysisAssumptions = {};
+      if (periodLabels.length >= 2 && seriesValues.length === periodLabels.length) {
+        financial_analysis_assumptions.yoy_series = [{ metric: "revenue", periods: periodLabels, values: seriesValues }];
+        financial_analysis_assumptions.yoy_threshold = threshold;
+      }
+      if (runForecast) {
+        const fv = parseList(forecastValues);
+        if (fv.length >= 2) {
+          financial_analysis_assumptions.forecast_metric = "revenue";
+          financial_analysis_assumptions.forecast_values = fv;
+          financial_analysis_assumptions.forecast_periods_ahead = periodsAhead;
+        }
+      }
+      const r = await runAgents({ deal_id: dealId, financial_analysis_assumptions });
+      setResult(r);
+    } catch (e) {
+      setError((e as Error).message);
+      setResult(null);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-md border border-rule bg-panel p-4">
+      <div className="flex items-center gap-2">
+        <TrendingUp className="h-4 w-4 text-ink-2" aria-hidden />
+        <h2 className="text-[15px] font-semibold text-ink-2">Anomaly detection &amp; trend forecast</h2>
+      </div>
+      <p className="text-[13px] text-ink-3">
+        Give a metric&apos;s own period-by-period history and DEALIQ flags any year-on-year swing past the threshold
+        below (deterministic arithmetic, CALCULATED), and/or fits a straight line through a stated series to project
+        it forward (ESTIMATED — a projection, never an observed fact). Nothing here is invented: an empty or
+        single-point series simply produces no flag and no forecast.
+      </p>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm">
+          <span className="text-ink-2">Period labels (comma-separated, oldest first)</span>
+          <input
+            value={periods}
+            onChange={(e) => setPeriods(e.target.value)}
+            className="mt-1 w-full rounded border border-rule-strong bg-panel-sunk px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="text-ink-2">Values (same count, same order)</span>
+          <input
+            value={values}
+            onChange={(e) => setValues(e.target.value)}
+            className="num mt-1 w-full rounded border border-rule-strong bg-panel-sunk px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="text-ink-2">YoY anomaly threshold (decimal, e.g. 0.3 = 30%)</span>
+          <input
+            type="number"
+            step={0.05}
+            value={threshold}
+            onChange={(e) => setThreshold(Number(e.target.value))}
+            className="num mt-1 w-full rounded border border-rule-strong bg-panel-sunk px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          />
+        </label>
+        <label className="flex items-center gap-2 self-end pb-1.5 text-sm">
+          <input type="checkbox" checked={runForecast} onChange={(e) => setRunForecast(e.target.checked)} />
+          <span className="text-ink-2">Also forecast a series</span>
+        </label>
+        {runForecast && (
+          <>
+            <label className="block text-sm">
+              <span className="text-ink-2">Series to forecast (comma-separated)</span>
+              <input
+                value={forecastValues}
+                onChange={(e) => setForecastValues(e.target.value)}
+                className="num mt-1 w-full rounded border border-rule-strong bg-panel-sunk px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="text-ink-2">Periods ahead to project</span>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={periodsAhead}
+                onChange={(e) => setPeriodsAhead(Number(e.target.value))}
+                className="num mt-1 w-full rounded border border-rule-strong bg-panel-sunk px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              />
+            </label>
+          </>
+        )}
+      </div>
+
+      <div>
+        <button
+          type="button"
+          onClick={run}
+          disabled={loading}
+          className="rounded bg-accent px-4 py-2 text-sm font-medium text-accent-ink disabled:opacity-50"
+        >
+          {loading ? "Analyzing…" : "Detect anomalies & forecast"}
+        </button>
+      </div>
+
+      {error && <ErrorState message={error} onRetry={run} />}
+
+      {!loading && result?.anomaly_flags && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-[14px] font-semibold text-ink-2">Anomaly flags</h3>
+            {result.anomaly_flags_provenance && <ProvenanceBadge value={result.anomaly_flags_provenance} />}
+          </div>
+          <AnomalyTable flags={result.anomaly_flags} />
+        </div>
+      )}
+
+      {!loading && result?.forecast_result && <ForecastCard result={result.forecast_result} />}
+
+      {!loading && result?.financial_analyst_notes && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-[14px] font-semibold text-ink-2">Analyst brief</h3>
+            {result.financial_analyst_provenance && <ProvenanceBadge value={result.financial_analyst_provenance} />}
+          </div>
+          <p className="rounded-md border border-rule bg-panel-sunk p-3 text-sm text-ink">{result.financial_analyst_notes}</p>
+          <AgentTrace trace={result.agent_trace} />
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function AnalysisPage() {
   const deals = useApi<DealSummary[]>("/api/v1/deals");
   const dealId = deals.status === "ready" ? deals.data[0]?.id : null;
@@ -139,7 +373,8 @@ export default function AnalysisPage() {
         <h1 className="mt-1 text-[34px] font-semibold">Financial Analysis</h1>
         <p className="mt-2 max-w-[68ch] text-ink-2">
           Profitability, growth, liquidity, leverage and efficiency ratios, computed by a pure deterministic engine
-          from stored, sourced observations — never fabricated, never estimated by an LLM.
+          from stored, sourced observations — never fabricated, never estimated by an LLM. Below that, a
+          deterministic anomaly-detection and trend-forecasting tool over any series you give it.
         </p>
       </header>
 
@@ -148,6 +383,7 @@ export default function AnalysisPage() {
       {view.status === "error" && <ErrorState message={view.error} onRetry={view.retry} />}
       {!dealId && deals.status === "ready" && <Empty title="No case-study deal loaded yet" />}
       {view.status === "ready" && <AnalysisView view={view.data} />}
+      {dealId && <AnomalyForecastTool dealId={dealId} />}
     </div>
   );
 }

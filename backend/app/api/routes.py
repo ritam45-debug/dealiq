@@ -19,6 +19,7 @@ from app.services.embeddings.gemini import EmbeddingsCallFailed, EmbeddingsUnava
 from app.services.agents.graph import build_deal_graph, company_intelligence_node
 from app.services.agents.state import (
     DealContext,
+    FinancialAnalysisAssumptions,
     RiskAssumptions,
     StructuringAssumptions,
     SynergyAssumptions,
@@ -227,6 +228,7 @@ class AgentRunRequest(BaseModel):
     deal_id: str
     as_of: date | None = None
     qa_question: str | None = None
+    financial_analysis_assumptions: FinancialAnalysisAssumptions | None = None
     synergy_assumptions: SynergyAssumptions | None = None
     synergy_scenarios: list[SynergyScenarioAssumptions] | None = None
     risk_assumptions: RiskAssumptions | None = None
@@ -252,6 +254,7 @@ def run_agents(req: AgentRunRequest) -> dict:
         deal_id=req.deal_id,
         as_of=as_of,
         qa_question=req.qa_question,
+        financial_analysis_assumptions=req.financial_analysis_assumptions,
         synergy_assumptions=req.synergy_assumptions,
         synergy_scenarios=req.synergy_scenarios,
         risk_assumptions=req.risk_assumptions,
@@ -269,6 +272,12 @@ def run_agents(req: AgentRunRequest) -> dict:
         "qa_citations": [c.model_dump() for c in result.get("qa_citations") or []],
         "financial_analyst_notes": result.get("financial_analyst_notes"),
         "financial_analyst_provenance": result.get("financial_analyst_provenance"),
+        "anomaly_flags": (
+            [f.model_dump() for f in result["anomaly_flags"]] if result.get("anomaly_flags") else None
+        ),
+        "anomaly_flags_provenance": result.get("anomaly_flags_provenance"),
+        "forecast_result": (result["forecast_result"].model_dump() if result.get("forecast_result") else None),
+        "forecast_provenance": result.get("forecast_provenance"),
         "valuation_notes": result.get("valuation_notes"),
         "valuation_provenance": result.get("valuation_provenance"),
         "synergy_result": (result["synergy_result"].model_dump() if result.get("synergy_result") else None),

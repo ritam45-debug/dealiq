@@ -32,8 +32,10 @@ from app.services.agents.llm import LLMCallFailed, LLMClient, LLMUnavailable, ge
 from app.services.agents.state import (
     AGENT_NAMES,
     AgentRunRecord,
+    AnomalyFlagResult,
     Citation,
     DealContext,
+    ForecastResultOutput,
     RiskScoreResult,
     ScoredRiskResult,
     StructuringResult,
@@ -49,6 +51,13 @@ from app.services.finance.accretion_dilution import compute_accretion_dilution
 from app.services.finance.pro_forma import compute_payback_period, compute_pro_forma_balance_sheet, compute_roic
 from app.services.finance.risk_scoring import RiskItemInput, compute_risk_score
 from app.services.finance.synergies import SynergyScenario, compute_synergy_pv, compute_synergy_scenarios
+from app.services.finance.trend_analysis import (
+    MetricSeries,
+    RatioBound,
+    detect_ratio_threshold_anomalies,
+    detect_yoy_anomalies,
+    linear_trend_forecast,
+)
 
 FINANCIAL_ANALYST_SYSTEM_PROMPT = (
     "You are the Financial Analyst agent. You are given a list of already-computed, deterministic "
@@ -151,26 +160,112 @@ def financial_analyst_node(state: DealContext, llm: LLMClient | None = None) -> 
     already produces (app/services/deals.py — EV/Revenue, YoY growth,
     EBITDA margin, all CALCULATED from stored observations). Never
     recomputes anything itself; if the deal has no calculated metrics yet,
-    says so rather than inventing one."""
+    says so rather than inventing one.
+
+    When state.financial_analysis_assumptions is supplied, also runs
+    deterministic YoY/ratio-threshold anomaly detection and/or a simple
+    linear-trend forecast (app/services/finance/trend_analysis.py) over the
+    caller-stated figures — same discipline as risk/synergy/structuring:
+    a real number is computed here, in code, before the LLM narrates it;
+    the LLM never invents the figures themselves."""
     started = _now()
+    update: dict = {}
     try:
+        a = state.financial_analysis_assumptions
+        if a is not None:
+            if a.yoy_series:
+                series = [MetricSeries(metric=s.metric, periods=s.periods, values=s.values) for s in a.yoy_series]
+                ratio_flags = []
+                if a.ratio_values:
+                    bounds = {
+                        name: RatioBound(floor=b.floor, ceiling=b.ceiling)
+                        for name, b in (a.ratio_bounds or {}).items()
+                    }
+                    ratio_flags = detect_ratio_threshold_anomalies(a.ratio_values, bounds) if bounds else []
+                yoy_flags = detect_yoy_anomalies(series, threshold=a.yoy_threshold)
+                all_flags = yoy_flags + ratio_flags
+                update["anomaly_flags"] = [
+                    AnomalyFlagResult(
+                        metric=f.metric,
+                        kind=f.kind,
+                        period_label=f.period_label,
+                        value=f.value,
+                        reference_value=f.reference_value,
+                        deviation=f.deviation,
+                        severity=f.severity,
+                    )
+                    for f in all_flags
+                ]
+                update["anomaly_flags_provenance"] = "CALCULATED"
+            elif a.ratio_values and a.ratio_bounds:
+                bounds = {name: RatioBound(floor=b.floor, ceiling=b.ceiling) for name, b in a.ratio_bounds.items()}
+                flags = detect_ratio_threshold_anomalies(a.ratio_values, bounds)
+                update["anomaly_flags"] = [
+                    AnomalyFlagResult(
+                        metric=f.metric,
+                        kind=f.kind,
+                        period_label=f.period_label,
+                        value=f.value,
+                        reference_value=f.reference_value,
+                        deviation=f.deviation,
+                        severity=f.severity,
+                    )
+                    for f in flags
+                ]
+                update["anomaly_flags_provenance"] = "CALCULATED"
+
+            if a.forecast_metric and a.forecast_values:
+                fr = linear_trend_forecast(a.forecast_values, periods_ahead=a.forecast_periods_ahead)
+                update["forecast_result"] = ForecastResultOutput(
+                    metric=a.forecast_metric,
+                    slope=fr.slope,
+                    intercept=fr.intercept,
+                    r_squared=fr.r_squared,
+                    forecasted_values=fr.forecasted_values,
+                )
+                update["forecast_provenance"] = "ESTIMATED"
+
         llm = llm or get_llm_client()
         store = get_store()
         view = build_deal_view(store, state.deal_id, as_of=state.as_of)
+        fact_lines: list[str] = []
         if not view.calculated:
-            facts = "No calculated financial metrics are available for this deal as of this date."
+            fact_lines.append("No calculated financial metrics are available for this deal as of this date.")
         else:
-            facts = "Calculated metrics:\n" + "\n".join(f"- {m.label}: {m.value} {m.unit} ({m.formula})" for m in view.calculated)
+            fact_lines.append(
+                "Calculated metrics:\n" + "\n".join(f"- {m.label}: {m.value} {m.unit} ({m.formula})" for m in view.calculated)
+            )
+        if update.get("anomaly_flags"):
+            fact_lines.append(
+                "Anomaly flags (deterministic, from the analyst's own stated series/bands):\n"
+                + "\n".join(
+                    f"- {fl.metric} [{fl.kind}] {fl.period_label}: value={fl.value}, "
+                    f"reference={fl.reference_value}, deviation={fl.deviation:.4f}, severity={fl.severity}"
+                    for fl in update["anomaly_flags"]
+                )
+            )
+        elif a is not None and (a.yoy_series or a.ratio_values):
+            fact_lines.append("No anomalies were flagged against the stated thresholds/bands.")
+        if update.get("forecast_result"):
+            fc = update["forecast_result"]
+            fact_lines.append(
+                f"Linear-trend forecast for {fc.metric} (ESTIMATED, not an observed fact): "
+                f"slope={fc.slope:.4f}, R^2={fc.r_squared:.4f}, "
+                f"forecasted values={[round(v, 4) for v in fc.forecasted_values]}"
+            )
+        facts = "\n\n".join(fact_lines)
         notes = llm.complete(FINANCIAL_ANALYST_SYSTEM_PROMPT, facts)
-        return {
-            "financial_analyst_notes": notes,
-            "financial_analyst_provenance": "AI_GENERATED",
-            "agent_trace": state.agent_trace + [_record("financial_analyst", "ok", started)],
-        }
+        update["financial_analyst_notes"] = notes
+        update["financial_analyst_provenance"] = "AI_GENERATED"
+        update["agent_trace"] = state.agent_trace + [_record("financial_analyst", "ok", started)]
+        return update
     except DealNotFound as e:
         return {"agent_trace": state.agent_trace + [_record("financial_analyst", "error", started, str(e))]}
-    except (LLMUnavailable, LLMCallFailed) as e:
+    except ValueError as e:
         return {"agent_trace": state.agent_trace + [_record("financial_analyst", "error", started, str(e))]}
+    except (LLMUnavailable, LLMCallFailed) as e:
+        update["agent_trace"] = state.agent_trace + [_record("financial_analyst", "error", started, str(e))]
+        return update
 
 
 def valuation_node(state: DealContext, llm: LLMClient | None = None) -> dict:

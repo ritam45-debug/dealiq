@@ -212,6 +212,61 @@ class StructuringResult(BaseModel):
     payback_years: float | None = None
 
 
+class MetricSeriesInput(BaseModel):
+    """One metric's chronological history for YoY anomaly detection
+    (app/services/finance/trend_analysis.py). `periods` and `values` must be
+    the same length, oldest period first."""
+
+    metric: str
+    periods: list[str]
+    values: list[float]
+
+
+class RatioBoundInput(BaseModel):
+    """An acceptable band for one ratio; at least one of floor/ceiling must
+    be given."""
+
+    floor: float | None = None
+    ceiling: float | None = None
+
+
+class FinancialAnalysisAssumptions(BaseModel):
+    """Optional caller-supplied time series and ratio bands for the
+    Financial Analyst agent's deterministic anomaly detection and
+    linear-trend forecasting (app/services/finance/trend_analysis.py). Every
+    field is independently optional: supplying `yoy_series` alone runs only
+    YoY anomaly detection, supplying `forecast_metric`/`forecast_periods_ahead`
+    alone runs only a forecast, and so on. Nothing here is invented from the
+    deal's stored observations — these are the analyst's own stated figures,
+    exactly like SynergyAssumptions/RiskAssumptions/StructuringAssumptions."""
+
+    yoy_series: list[MetricSeriesInput] | None = None
+    yoy_threshold: float = 0.30
+    ratio_values: dict[str, float] | None = None
+    ratio_bounds: dict[str, RatioBoundInput] | None = None
+    forecast_metric: str | None = None
+    forecast_values: list[float] | None = None
+    forecast_periods_ahead: int = 1
+
+
+class AnomalyFlagResult(BaseModel):
+    metric: str
+    kind: str  # "yoy_growth" | "ratio_threshold"
+    period_label: str
+    value: float
+    reference_value: float | None
+    deviation: float
+    severity: str  # "moderate" | "severe"
+
+
+class ForecastResultOutput(BaseModel):
+    metric: str
+    slope: float
+    intercept: float
+    r_squared: float
+    forecasted_values: list[float]
+
+
 class DealContext(BaseModel):
     """The graph's shared state. Every field an agent hasn't run yet is left
     at its default (None / empty list) rather than populated with a guess —
@@ -238,6 +293,14 @@ class DealContext(BaseModel):
     financial_analyst_provenance: str | None = None  # "AI_GENERATED"
     valuation_notes: str | None = None
     valuation_provenance: str | None = None  # "AI_GENERATED"
+
+    # Financial Analyst's deterministic add-ons — only computed when
+    # financial_analysis_assumptions is given; otherwise left None.
+    financial_analysis_assumptions: FinancialAnalysisAssumptions | None = None
+    anomaly_flags: list[AnomalyFlagResult] | None = None
+    anomaly_flags_provenance: str | None = None  # "CALCULATED" once anomaly_flags is set
+    forecast_result: ForecastResultOutput | None = None
+    forecast_provenance: str | None = None  # "ESTIMATED" once forecast_result is set
 
     # Synergy agent — only computes a number if synergy_assumptions is given
     # on input; otherwise records "not_implemented" rather than guessing one.

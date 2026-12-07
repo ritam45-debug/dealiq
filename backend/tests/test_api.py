@@ -268,6 +268,35 @@ def test_agents_run_with_risk_assumptions_computes_real_score(monkeypatch):
     assert data["risk_score"]["overall_severity"] == "critical"
 
 
+def test_agents_run_with_financial_analysis_assumptions_computes_real_anomalies_and_forecast(monkeypatch):
+    from app.services.agents import graph as agent_graph
+
+    class _FakeLLM:
+        def complete(self, system_prompt, user_prompt):
+            return "narrative"
+
+    monkeypatch.setattr(agent_graph, "get_llm_client", lambda: _FakeLLM())
+
+    body = {
+        "deal_id": "tcpl-capital-foods-2024",
+        "financial_analysis_assumptions": {
+            "yoy_series": [{"metric": "revenue", "periods": ["FY23", "FY24"], "values": [100.0, 200.0]}],
+            "yoy_threshold": 0.30,
+            "forecast_metric": "revenue",
+            "forecast_values": [100.0, 110.0, 120.0, 130.0],
+            "forecast_periods_ahead": 2,
+        },
+    }
+    r = client.post("/api/v1/agents/run", json=body)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["anomaly_flags_provenance"] == "CALCULATED"
+    assert len(data["anomaly_flags"]) == 1
+    assert data["anomaly_flags"][0]["kind"] == "yoy_growth"
+    assert data["forecast_provenance"] == "ESTIMATED"
+    assert data["forecast_result"]["forecasted_values"] == pytest.approx([140.0, 150.0])
+
+
 def test_agents_run_with_synergy_scenarios_and_integration_costs(monkeypatch):
     from app.services.agents import graph as agent_graph
 
